@@ -49,6 +49,16 @@ def set_blocking(fd, doblock):
 		fl = fl | os.O_NONBLOCK
 	return fcntl.fcntl(fd, fcntl.F_SETFL, fl)
 
+F_SETPIPE_SZ = 1031  # Linux-specific, python2's fcntl module doesn't have it.
+
+def set_pipe_size(fd, size):
+	"""
+	Set the capacity of a pipe. The kernel rounds it up to a multiple of the page size.
+	"""
+	if type(fd) != int:
+		fd = fd.fileno()
+	return fcntl.fcntl(fd, F_SETPIPE_SZ, size)
+
 def is_executable(p):
 	return (os.path.isfile(p) and os.access(p, os.X_OK))
 

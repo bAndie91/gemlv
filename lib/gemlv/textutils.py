@@ -13,6 +13,12 @@ def human_size(x, suffix='B', decimals=1):
 			return '%.*f %s%s' % (decimals, x, prefixum, suffix)
 		x /= 1024.0
 
+def human_duration(seconds):
+	seconds = int(round(seconds))
+	if seconds >= 3600:
+		return '%d:%02d:%02d' % (seconds // 3600, seconds % 3600 // 60, seconds % 60)
+	return '%d:%02d' % (seconds // 60, seconds % 60)
+
 # email.utils.unquote() doesn't properly de-backslash-ify in email module 4.0.3
 def unquote_header_parameter(s):
     """Remove quotes from a string."""

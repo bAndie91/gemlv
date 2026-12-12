@@ -574,3 +574,24 @@ msgstr "Megnyitás ezzel..."
 
 msgid "Copy Email address"
 msgstr "Email cím másolása"
+
+msgid "%s / %s, ETA %s"
+msgstr "%s / %s, hátralévő idő: %s"
+
+msgid "Waiting for Sendmail to finish..."
+msgstr "Várakozás a Sendmail befejezésére..."
+
+msgid "Sendmail ended without reading the whole email."
+msgstr "A Sendmail befejeződött, mielőtt beolvasta volna az egész emailt."
+
+msgid "Sending canceled."
+msgstr "Küldés megszakítva."
+
+msgid "Sendmail terminated."
+msgstr "Sendmail leállt."
+
+msgid "Sendmail failed."
+msgstr "Sendmail hibával fejeződött be."
+
+msgid "Sending failed."
+msgstr "Küldés meghiúsult."
