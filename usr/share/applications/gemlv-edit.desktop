@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name=Gemlv Email Composer
+Exec=gemlv --compose %f
+Icon=emblem-mail
+Terminal=false
+Type=Application
+Categories=Network;Communication;Email;
+MimeType=message/rfc822;
+StartupNotify=true
