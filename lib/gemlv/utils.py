@@ -11,6 +11,7 @@ from gemlv.sysutils import warnx
 from gemlv.mimetext import MimeDecoded
 from gemlv.mimetext import MimeEncoded
 import gemlv.mime as mime
+import gemlv.addresslist as addresslist
 
 
 def _fix_unquoted_comma(s):
@@ -28,23 +29,8 @@ def _fix_unquoted_comma(s):
 			return '%s "%s" %s' % (m.group(1), probably_realname_norm, m.group(3))  # @notranslate
 	return re.sub('(^|,)([^@]+?)(<)', repl, s)
 
-def _fix_noemail_address(s):
-	"""
-	if the input does not contain '@' or '<' but has space(s), then quote the whole,
-	so email.utils.getaddresses() won't cut the string after the first word.
-	"""
-	if len(s) == 0:
-		return s
-	if '@' not in s and '<' not in s and ':' not in s and (' ' in s or '\t' in s or '\r' in s or '\n' in s) and s[0] != '"' and s[-1] != '"':
-		stock_parser_result = email.utils.getaddresses([s])
-		if stock_parser_result[0][0] == '':
-			return '"' + re.sub(r'(["\\])', r'\\\1', s) + '"'
-	return s
-
 def _getaddresses(array):
-	array2 = map(_fix_unquoted_comma, array)
-	array2 = map(_fix_noemail_address, array2)
-	addresses = email.utils.getaddresses(array2)
+	addresses = addresslist.getaddresses(map(_fix_unquoted_comma, array))
 	return list([nameaddr for nameaddr in addresses if nameaddr[1] != ''])
 	# TODO what break if i return nameaddr[1] == '' address tuples too?
 
@@ -82,7 +68,7 @@ class AddressLine(object):
 				self.realname = MimeDecoded(mime.decode_header(p[0], eml=eml))
 			self.email = p[1]
 		else:
-			realname_asis, self.email = email.utils.parseaddr(_fix_noemail_address(_fix_unquoted_comma(p)))
+			realname_asis, self.email = addresslist.parseaddr(_fix_unquoted_comma(p))
 			if isinstance(p, MimeDecoded):
 				self.realname = realname_asis
 			else:
