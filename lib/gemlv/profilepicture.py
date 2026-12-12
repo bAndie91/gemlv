@@ -106,9 +106,13 @@ def template_replacer(expr, tmpl_vars):
 		elif fltr == 'md5':
 			result = hashlib.md5(result).hexdigest()
 		elif fltr == 'localpart':
-			result = result.rsplit('@', 1)[0]
+			if '@' in result:
+				result = result.rsplit('@', 1)[0]
 		elif fltr == 'domainpart':
-			result = result.rsplit('@', 1)[1]
+			if '@' in result:
+				result = result.rsplit('@', 1)[1]
+			else:
+				result = ''
 		else:
 			raise UnknownTemplateFilter(fltr)
 	
@@ -123,7 +127,10 @@ def load_avatar(email_address, callback, url_templates=None, url_template_parame
 		return
 	if url_templates is None:
 		url_templates = default_avatar_url_templates
-	email_domain = email_address.rsplit('@', 1)[1]
+	if '@' in email_address:
+		email_domain = email_address.rsplit('@', 1)[1]
+	else:
+		email_domain = ''
 	if "placeholder" not in url_template_parameters: url_template_parameters["placeholder"] = "404"
 	tmpl_vars = {}
 	tmpl_vars.update(url_template_parameters)
