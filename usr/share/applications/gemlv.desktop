@@ -1,5 +1,5 @@
 [Desktop Entry]
-Name=Local Email Viewer & Composer
+Name=Gemlv Email Viewer
 Exec=gemlv %f
 Icon=emblem-mail
 Terminal=false

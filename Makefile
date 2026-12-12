@@ -1,4 +1,5 @@
 
+INSTALL_WRAPPER =
 LIB_PREFIX = /usr/lib/python2.7
 
 .PHONY: default
@@ -35,18 +36,19 @@ install: install-libs install-locales install-desktop-files
 
 DESKTOP_FILES = \
   usr/share/applications/gemlv.desktop \
-  usr/share/applications/gemlv-compose.desktop \
+  usr/share/applications/gemlv-edit.desktop \
   usr/share/applications/gemlv-sendto.desktop \
+  usr/share/applications/gemlv-mailto.desktop \
   usr/share/xfce4/helpers/gemlv.desktop \
   usr/share/menu/gemlv
 DESKTOP_FILE_TARGETS = $(addprefix /,$(DESKTOP_FILES))
 
 .PHONY: install-desktop-files
 install-desktop-files: $(DESKTOP_FILE_TARGETS)
-	update-desktop-database
-	update-menus
+	$(INSTALL_WRAPPER) update-desktop-database
+	$(INSTALL_WRAPPER) update-menus
 $(DESKTOP_FILE_TARGETS): /%: %
-	cp -v --no-preserve=ownership $< $@
+	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership $< $@
 
 
 LIB_FILES = $(shell find lib/gemlv/ -name '*.py' -printf '%P ')
