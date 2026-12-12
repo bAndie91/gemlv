@@ -106,9 +106,13 @@ def template_replacer(expr, tmpl_vars):
 		elif fltr == 'md5':
 			result = hashlib.md5(result).hexdigest()
 		elif fltr == 'localpart':
-			result = result.rsplit('@', 1)[0]
+			if '@' in result:
+				result = result.rsplit('@', 1)[0]
 		elif fltr == 'domainpart':
-			result = result.rsplit('@', 1)[1]
+			if '@' in result:
+				result = result.rsplit('@', 1)[1]
+			else:
+				result = ''
 		else:
 			raise UnknownTemplateFilter(fltr)
 	

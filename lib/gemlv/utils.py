@@ -35,8 +35,10 @@ def _fix_noemail_address(s):
 	"""
 	if len(s) == 0:
 		return s
-	if '@' not in s and '<' not in s and (' ' in s or '\t' in s or '\r' in s or '\n' in s) and s[0] != '"' and s[-1] != '"':
-		return '"' + re.sub(r'(["\\])', r'\\\1', s) + '"'
+	if '@' not in s and '<' not in s and ':' not in s and (' ' in s or '\t' in s or '\r' in s or '\n' in s) and s[0] != '"' and s[-1] != '"':
+		stock_parser_result = email.utils.getaddresses([s])
+		if stock_parser_result[0][0] == '':
+			return '"' + re.sub(r'(["\\])', r'\\\1', s) + '"'
 	return s
 
 def _getaddresses(array):
