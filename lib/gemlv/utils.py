@@ -20,6 +20,8 @@ def _fix_unquoted_comma(s):
 	This causes issues in splitting address lines into individual addesses.
 	Try to work around this.
 	"""
+	if '<' not in s:
+		return s
 	def repl(m):
 		probably_realname = m.group(2)
 		probably_realname_norm = probably_realname.strip()
@@ -27,7 +29,9 @@ def _fix_unquoted_comma(s):
 			return m.group(0)
 		else:
 			return '%s "%s" %s' % (m.group(1), probably_realname_norm, m.group(3))  # @notranslate
-	return re.sub('(^|,)([^@()]+?)(<)', repl, s)
+	# the realname may hold balanced (...) groups, but not a lone parenthesis,
+	# which is the end of a comment of the previous address (comments may contain commas)
+	return re.sub(r'(^|,)((?:[^@()]|\([^()]*\))+?)(<)', repl, s)
 
 def _getaddresses(array):
 	addresses = addresslist.getaddresses(map(_fix_unquoted_comma, array))

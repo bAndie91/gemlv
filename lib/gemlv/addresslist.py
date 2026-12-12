@@ -24,10 +24,12 @@ class LosslessAddressList(AddressList):
 	Joining the words into one item makes plist[0] the whole phrase.
 	No other branch reads the items one by one: the <route-addr> one only does SPACE.join(plist),
 	which gives the same for the joined item.
+	A phrase with an empty item (from "", or from an unterminated quote) is left as the stdlib has it,
+	because joining would put a stray space into the address.
 	"""
 	def getphraselist(self):
 		plist = AddressList.getphraselist(self)
-		if len(plist) > 1:
+		if len(plist) > 1 and all(plist):
 			plist = [' '.join(plist)]
 		return plist
 
