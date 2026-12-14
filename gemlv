@@ -4140,16 +4140,18 @@ class AddressBrowser(gtk.Window):
 	def click_edit(self, *_x):
 		self.emit('items-edit', self.get_selection())
 
+	def get_address_at_path(self, flt_path):
+		"""Return the address of the row at the given path of the (filtered) treeview."""
+		return self.mod[self.mod.get_iter(self.listfilter.convert_path_to_child_path(flt_path))][0]
+
 	def get_selection(self):
-		return map(lambda x: self.mod[self.mod.get_iter(x)][0], self.selection.get_selected_rows()[1])
+		return map(self.get_address_at_path, self.selection.get_selected_rows()[1])
 
 	def handle_dblclick(self, _x, evt):
 		if evt.button == gui_toolkits.MOUSE_BUTTON_LEFT and evt.type == gtk.gdk._2BUTTON_PRESS:
 			flt_pathinfo = self.treeview.get_path_at_pos(int(evt.x), int(evt.y))
 			if flt_pathinfo is not None:
-				iterator_path = self.listfilter.convert_path_to_child_path(flt_pathinfo[0])
-				iterator = self.mod.get_iter(iterator_path)
-				self.emit('items-add', [self.mod[iterator][0]])
+				self.emit('items-add', [self.get_address_at_path(flt_pathinfo[0])])
 			return True
 
 	@property
