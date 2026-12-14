@@ -1633,14 +1633,17 @@ def popup_viewer_attachments_menu(itpath, button, event_time, position_func=None
 			on_select_parts(selection_parts)
 	# The actions run on these rows, even if the selection changes in the meantime.
 	panel_parts.set_data('context-menu-targets', itpaths)
-	parts_available = any(get_part_by_itpath(selected_itpath) is not None for selected_itpath in itpaths)
 	plural = len(itpaths) > 1
 	menuitem_view_att_open.set_label(_("Open attachments") if plural else _("Open attachment"))
 	menuitem_view_att_save.set_label(_("Save attachments") if plural else _("Save attachment"))
 	menuitem_view_att_save_struct.set_label(_("Save attachments (keep structure)") if plural else _("Save attachment (keep structure)"))
 	menuitem_view_att_copy_name.set_label(_("Copy attachment names") if plural else _("Copy attachment name"))
-	for menuitem in (menuitem_view_att_open, menuitem_view_att_save, menuitem_view_att_save_struct, menuitem_view_att_copy_name):
-		menuitem.set_sensitive(parts_available)
+	for menuitem in (menuitem_view_att_open, menuitem_view_att_save, menuitem_view_att_copy_name):
+		menuitem.set_sensitive(bool(itpaths))
+	# Keeping the structure differs from plain saving only if the rows are on several MIME levels, or a row has sub-parts to save into a directory.
+	levels = set(len(selected_itpath) for selected_itpath in itpaths)
+	has_subparts = any(Parts.iter_has_child(Parts.get_iter(selected_itpath)) for selected_itpath in itpaths)
+	menuitem_view_att_save_struct.set_sensitive(len(levels) > 1 or has_subparts)
 	menu_viewer_attachments.popup(None, None, position_func, button, event_time)
 
 def on_keypress_parts(tv, event):
@@ -2960,11 +2963,7 @@ def save_parts(itpaths):
 
 def copy_part_names(itpaths):
 	"""Copy the parts' names as shown in the tree (empty for nameless parts), one per line, as a single clipboard item."""
-	names = []
-	for itpath in itpaths:
-		eml = get_part_by_itpath(itpath)
-		names.append((eml.filename if eml is not None else None) or '')
-	gtk.Clipboard().set_text('\n'.join(names))
+	gtk.Clipboard().set_text('\n'.join(get_part_by_itpath(itpath).filename for itpath in itpaths))
 
 def act_viewer_attachment_menu_item_activated(mi, func):
 	itpaths = panel_parts.get_data('context-menu-targets')
