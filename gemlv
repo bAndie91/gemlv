@@ -2536,7 +2536,7 @@ def guess_reply_addresslines():
 		for hname in ['Reply-To', 'From', 'Sender', 'X-Sender', 'X-X-Sender']:
 			if hname in TheEmail.headers:
 				return getaddresslines(TheEmail.headers[hname].encoded)
-	return AddressLine('')
+	return [ AddressLine('') ]
 
 
 def act_compose():
