@@ -118,6 +118,7 @@ from gemlv.pythonutils import compact
 from gemlv.pythonutils import strip_list
 from gemlv.pythonutils import merge_overlapping_ranges
 from gemlv.pythonutils import sorted_list_uniq
+from gemlv.pythonutils import uniq
 from gemlv.pythonutils import filter_nones
 from gemlv.pythonutils import configured_object
 from gemlv.pythonutils import first_yield
@@ -1557,6 +1558,14 @@ def open_comp_hdr_menu(widget, event):
 		return True
 	return False
 
+def on_composer_attachments_pressed(widget, event):
+	# The menu acts on all selected rows, so right clicking a selected row must not collapse the selection to it.
+	if event.button == gui_toolkits.MOUSE_BUTTON_RIGHT:
+		pathinfo = widget.get_path_at_pos(int(event.x), int(event.y))
+		if pathinfo and widget.get_selection().path_is_selected(pathinfo[0]):
+			return True
+	return False
+
 def on_composer_attachments_clicked(widget, event):
 	if event.button == gui_toolkits.MOUSE_BUTTON_RIGHT:
 		pathinfo = panel_attachments.get_path_at_pos(int(event.x), int(event.y))
@@ -1566,24 +1575,30 @@ def on_composer_attachments_clicked(widget, event):
 
 def popup_composer_attachments_menu(itpath, button, event_time, position_func=None):
 	"""
-	Open the attachments' context menu for the row at itpath, or for the cursor row if itpath is None.
-	The menu actions work on a single attachment, so that row stays the only selected one.
+	Open the attachments' context menu on the selected rows.
+	If itpath is given and is not selected yet, it becomes the only selected row.
+	A menu item is enabled if it applies to at least one of the selected rows.
 	"""
-	if itpath is None:
-		itpath, _col = panel_attachments.get_cursor()
-	if itpath is not None:
-		selection = panel_attachments.get_selection()
+	selection = panel_attachments.get_selection()
+	if itpath is not None and not selection.path_is_selected(itpath):
 		selection.unselect_all()
 		panel_attachments.set_cursor(itpath)
 		selection.select_path(itpath)
-		part = Attachments[itpath][COL_ATTACHMENTS_EML]
-		menuitem_comp_att_open_mem.set_sensitive(part.payload_encoded != '')
-		menuitem_comp_att_open_disk.set_sensitive(hasattr(part._ll_email, 'payload_data_origin_path'))
+	itpaths = selection.get_selected_rows()[1]
+	# The actions run on these rows, even if the selection changes in the meantime.
+	panel_attachments.set_data('context-menu-targets', itpaths)
+	parts = [Attachments[itpath][COL_ATTACHMENTS_EML] for itpath in itpaths]
+	has_origin = bool(get_attachments_origin_paths(parts))
+	menuitem_comp_att_open_mem.set_sensitive(any(part.payload_encoded != '' for part in parts))
+	menuitem_comp_att_open_disk.set_sensitive(has_origin)
+	menuitem_comp_att_open_dir.set_sensitive(has_origin)
+	menuitem_comp_att_rename.set_sensitive(bool(parts))
+	menuitem_comp_att_detach.set_sensitive(bool(parts))
 	panel_attachments.set_data('context-menu-open', True)
 	menu_composer_attachments.popup(None, None, position_func, button, event_time)
 
 def on_composer_attachments_focus_out(treeview, event):
-	# The context menu takes the focus away, but the row it was opened for must stay selected.
+	# The context menu takes the focus away, but the selected rows it acts on must stay selected.
 	if not treeview.get_data('context-menu-open'):
 		treeview.get_selection().unselect_all()
 	return False
@@ -4123,38 +4138,37 @@ def act_attach():
 
 
 def act_composer_attachment_menu_item_activated(mi, func):
-	itpath, _col = panel_attachments.get_cursor()
-	if itpath is None: raise ValueError
-	it = Attachments.get_iter(itpath)
-	part = Attachments[it][COL_ATTACHMENTS_EML]
+	itpaths = panel_attachments.get_data('context-menu-targets')
+	if not itpaths: raise ValueError
 	opts = PropertyStoreClass()
-	opts.treeview_iterator = it
-	opts.treeview_iterator_path = itpath
-	opts.part = part
-	try:
-		opts.original_path = part._ll_email.payload_data_origin_path
-	except AttributeError as e:
-		opts.original_path = None
+	opts.treeview_iterator_paths = itpaths
+	opts.parts = [Attachments[itpath][COL_ATTACHMENTS_EML] for itpath in itpaths]
 	func(opts)
 
+def get_attachments_origin_paths(parts):
+	"""Return the unique local paths the given attachments were attached from, where known."""
+	return uniq(compact([getattr(part._ll_email, 'payload_data_origin_path', None) for part in parts]))
+
 def act_composer_attachment_menu_open_from_memory(opts):
-	open_payload_as_temp_file(opts.part)
+	open_payloads_as_temp_files([part for part in opts.parts if part.payload_encoded != ''])
 
 def act_composer_attachment_menu_open_from_disk(opts):
-	if not opts.original_path:
+	original_paths = get_attachments_origin_paths(opts.parts)
+	if not original_paths:
 		display_error(_("Source file not known."))
 		return
-	run_async(cliArgs.opener, cliArgs.opener_args + [opts.original_path])
+	run_async(cliArgs.opener, cliArgs.opener_args + original_paths)
 
 def act_composer_attachment_menu_open_dir(opts):
-	if not opts.original_path:
+	original_paths = get_attachments_origin_paths(opts.parts)
+	if not original_paths:
 		display_error(_("Source file not known."))
 		return
-	original_dir = os.path.dirname(opts.original_path)
-	run_async(cliArgs.opener, cliArgs.opener_args + [original_dir])
+	original_dirs = uniq([os.path.dirname(path) for path in original_paths])
+	run_async(cliArgs.opener, cliArgs.opener_args + original_dirs)
 
 def act_composer_attachment_menu_rename(opts):
-	start_renaming_attachment(opts.treeview_iterator_path)
+	start_renaming_attachment(opts.treeview_iterator_paths[0])
 
 def start_renaming_attachment(itpath):
 	tvc = panel_attachments.get_data('edit-treeviewcolumn')
@@ -4162,7 +4176,7 @@ def start_renaming_attachment(itpath):
 	panel_attachments.set_cursor_on_cell(itpath, focus_column=tvc, focus_cell=cr, start_editing=True)
 
 def act_composer_attachment_menu_detach(opts):
-	remove_attachments([opts.treeview_iterator_path])
+	remove_attachments(reversed(opts.treeview_iterator_paths))
 
 
 def on_composer_attachments_row_changed(model, itpath, iterator):
@@ -4500,7 +4514,10 @@ def on_keypress_attachments(tv, event):
 		update_composer_status_message()
 		return True
 	if event.keyval == gtk.gdk.keyval_from_name('Menu'):
-		popup_composer_attachments_menu(None, 3, event.time, lambda _menu: gui_toolkits.coordinates(panel_attachments, gtk.CORNER_TOP_LEFT))
+		itpath = None
+		if panel_attachments.get_selection().count_selected_rows() == 0:
+			itpath, _col = panel_attachments.get_cursor()
+		popup_composer_attachments_menu(itpath, 3, event.time, lambda _menu: gui_toolkits.coordinates(panel_attachments, gtk.CORNER_TOP_LEFT))
 		return True
 	if event.keyval == gtk.gdk.keyval_from_name('F2'):
 		itpath, _col = panel_attachments.get_cursor()
@@ -5326,6 +5343,7 @@ panel_attachments.connect('drag-data-received', drop_attachment_reorder_data)
 panel_attachments.connect('drag-drop', drop_attachment_reorder_drop)
 panel_attachments.connect('focus-out-event', on_composer_attachments_focus_out)
 panel_attachments.connect('key-press-event', on_keypress_attachments)
+panel_attachments.connect('button-press-event', on_composer_attachments_pressed)
 panel_attachments.connect('button-release-event', on_composer_attachments_clicked)
 panel_upper.set_position(int(Props['ui/composer/headers/width'] or (win_comp.get_default_size()[0] - 242)))
 panel_upper.connect('notify::position', lambda paned, pos: timer2_once(1.5, lambda: Props.__setitem__('ui/composer/headers/width', paned.get_position())))
