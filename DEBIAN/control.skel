@@ -6,7 +6,7 @@ Maintainer: Andras Hrubak <andreas@uucp.hu>
 Architecture: all
 Version:
 Depends: python-gtk2, python-magic
-Recommends: mimeopen-gui, python-xattr, python-fuzzywuzzy, python-gnupg (>= 0.4.1), python-pysqlite2
+Recommends: mimeopen-gui, python-xattr, python-gnupg (>= 0.4.1), python-pysqlite2
 Suggests:
 Provides: 
 Replaces: 
