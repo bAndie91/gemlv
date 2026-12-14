@@ -4172,8 +4172,20 @@ def act_addressbook():
 		return True
 
 	def on_items_add(addressbrowser, items):
-		composer_headers.remove_multi(name='To', value='')
-		composer_headers.add_multi('To', items)
+		# skip the addresses which are already among the recipients, or repeated in the items
+		known_emails = get_composer_all_recipients_emails()
+		new_items = []
+		for item in items:
+			addresslines = getaddresslines([item])
+			if addresslines:
+				item_email = addresslines[0].email
+				if item_email in known_emails:
+					continue
+				known_emails.append(item_email)
+			new_items.append(item)
+		if new_items:
+			composer_headers.remove_multi(name='To', value='')
+			composer_headers.add_multi('To', new_items)
 
 	def on_edit(addressbrowser, _items):
 		addressbrowser.close()
