@@ -1574,7 +1574,7 @@ def popup_composer_attachments_menu(itpath, button, event_time, position_func=No
 	"""
 	Open the attachments' context menu on the selected rows.
 	If itpath is given, that row is added to the selection and gets the focus.
-	A menu item is enabled if it applies to at least one of the selected rows.
+	A menu item is enabled only if it applies to every selected row.
 	"""
 	selection = panel_attachments.get_selection()
 	itpaths = selection.get_selected_rows()[1]
@@ -1591,8 +1591,8 @@ def popup_composer_attachments_menu(itpath, button, event_time, position_func=No
 	# The actions run on these rows, even if the selection changes in the meantime.
 	panel_attachments.set_data('context-menu-targets', itpaths)
 	parts = [Attachments[itpath][COL_ATTACHMENTS_EML] for itpath in itpaths]
-	has_origin = bool(get_attachments_origin_paths(parts))
-	menuitem_comp_att_open_mem.set_sensitive(any(part.payload_encoded != '' for part in parts))
+	has_origin = bool(parts) and all(get_attachment_origin_path(part) for part in parts)
+	menuitem_comp_att_open_mem.set_sensitive(bool(parts) and all(part.payload_encoded != '' for part in parts))
 	menuitem_comp_att_open_disk.set_sensitive(has_origin)
 	menuitem_comp_att_open_dir.set_sensitive(has_origin)
 	menuitem_comp_att_rename.set_sensitive(bool(parts))
@@ -4141,23 +4141,23 @@ def act_composer_attachment_menu_item_activated(mi, func):
 	opts.parts = [Attachments[itpath][COL_ATTACHMENTS_EML] for itpath in itpaths]
 	func(opts)
 
-def get_attachments_origin_paths(parts):
-	"""Return the unique local paths the given attachments were attached from, where known."""
-	return uniq(compact([getattr(part._ll_email, 'payload_data_origin_path', None) for part in parts]))
+def get_attachment_origin_path(part):
+	"""Return the local path the attachment was attached from, if known."""
+	return getattr(part._ll_email, 'payload_data_origin_path', None)
 
 def act_composer_attachment_menu_open_from_memory(opts):
-	open_payloads_as_temp_files([part for part in opts.parts if part.payload_encoded != ''])
+	open_payloads_as_temp_files(opts.parts)
 
 def act_composer_attachment_menu_open_from_disk(opts):
-	original_paths = get_attachments_origin_paths(opts.parts)
-	if not original_paths:
+	original_paths = uniq([get_attachment_origin_path(part) for part in opts.parts])
+	if not all(original_paths):
 		display_error(_("Source file not known."))
 		return
 	run_async(cliArgs.opener, cliArgs.opener_args + original_paths)
 
 def act_composer_attachment_menu_open_dir(opts):
-	original_paths = get_attachments_origin_paths(opts.parts)
-	if not original_paths:
+	original_paths = uniq([get_attachment_origin_path(part) for part in opts.parts])
+	if not all(original_paths):
 		display_error(_("Source file not known."))
 		return
 	original_dirs = uniq([os.path.dirname(path) for path in original_paths])
