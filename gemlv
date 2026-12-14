@@ -4136,9 +4136,12 @@ def act_composer_attachment_menu_open_dir(opts):
 	run_async(cliArgs.opener, cliArgs.opener_args + [original_dir])
 
 def act_composer_attachment_menu_rename(opts):
+	start_renaming_attachment(opts.treeview_iterator_path)
+
+def start_renaming_attachment(itpath):
 	tvc = panel_attachments.get_data('edit-treeviewcolumn')
 	cr = panel_attachments.get_data('edit-cellrenderer')
-	panel_attachments.set_cursor_on_cell(opts.treeview_iterator_path, focus_column=tvc, focus_cell=cr, start_editing=True)
+	panel_attachments.set_cursor_on_cell(itpath, focus_column=tvc, focus_cell=cr, start_editing=True)
 
 def act_composer_attachment_menu_detach(opts):
 	remove_attachments([opts.treeview_iterator_path])
@@ -4480,6 +4483,11 @@ def on_keypress_attachments(tv, event):
 		return True
 	if event.keyval == gtk.gdk.keyval_from_name('Menu'):
 		menu_composer_attachments.popup(None, None, lambda _menu: gui_toolkits.coordinates(panel_attachments, gtk.CORNER_TOP_LEFT), 3, event.time)
+		return True
+	if event.keyval == gtk.gdk.keyval_from_name('F2'):
+		itpath, _col = panel_attachments.get_cursor()
+		if itpath is not None:
+			start_renaming_attachment(itpath)
 		return True
 	return False
 
