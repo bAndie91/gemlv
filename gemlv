@@ -1944,13 +1944,14 @@ class GemlvComposerHeader(gtk.HBox):
 
 		self.completer = gtk.EntryCompletion()
 		self.wdg_value.set_completion(self.completer)
-		col_text, col_markup, col_ismatch, col_order = 0, 1, 2, 3
+		completer_model_column = {'text': 0, 'markup': 1, 'is_match': 2, 'order': 3}
 		self.completer.set_model(gtk.ListStore(str, str, bool, int))
 		self.completer.set_minimum_key_length(0)
-		self.completer.set_match_func(self.autocomplete_matcher, {'text': col_text, 'markup': col_markup, 'is_match': col_ismatch, 'order': col_order})
-		self.completer.set_text_column(col_text)
-		self.completer.set_attributes(self.completer.get_cells()[0], markup=col_markup)
-		self.completer.get_model().set_sort_column_id(col_order, gtk.SORT_ASCENDING)
+		self.completer.set_match_func(self.autocomplete_matcher, completer_model_column)
+		self.completer.connect('match-selected', self.autocomplete_select, completer_model_column)
+		self.completer.set_text_column(completer_model_column['text'])
+		self.completer.set_attributes(self.completer.get_cells()[0], markup=completer_model_column['markup'])
+		self.completer.get_model().set_sort_column_id(completer_model_column['order'], gtk.SORT_ASCENDING)
 		self.completer.set_popup_single_match(True)
 
 		self.btn_datetime = StockButton('', 'x-office-calendar', icon_size=gtk.ICON_SIZE_MENU)
@@ -2003,7 +2004,7 @@ class GemlvComposerHeader(gtk.HBox):
 					# Highlight meaningful substrings
 					for item in ac_model:
 						suggestion_text = item[column['text']]
-						item[column['is_match']] = suggestion_text in suggestion_hits.keys() and suggestion_hits[suggestion_text] > 0
+						item[column['is_match']] = suggestion_hits.get(suggestion_text, 0) > 0
 						item[column['order']] = 100 - suggestion_hits.get(suggestion_text, 0)
 						if suggestion_hits.get(suggestion_text):
 							# Generate markup string highlighting the matched substrings
@@ -2036,13 +2037,24 @@ class GemlvComposerHeader(gtk.HBox):
 			else:
 				for item in ac_model:
 					suggestion_text = item[column['text']]
-					item[column['order']] = suggestion_text.find(userinput)
+					pos = suggestion_text.lower().find(userinput)
+					if pos >= 0:
+						item[column['is_match']] = True
+						item[column['order']] = pos
+						end = pos + len(userinput)
+						item[column['markup']] = ('%s'+PMU_AUTOCOMPLETION_MATCH+'%s') % (
+							glib.markup_escape_text(suggestion_text[0:pos]),
+							glib.markup_escape_text(suggestion_text[pos:end]),
+							glib.markup_escape_text(suggestion_text[end:]))
+					else:
+						item[column['is_match']] = False
 
-		if fuzzywuzzy is not None:
-			return ac_model.get_value(treeiter, column['is_match'])
-		else:
-			return ac_model.get_value(treeiter, column['order']) != -1
-
+		return ac_model.get_value(treeiter, column['is_match'])
+	
+	def autocomplete_select(self, completion, model, treeiter, column):
+		self.wdg_value.set_text(AddressLine(MimeDecoded(model[treeiter][column['text']])).addressline)
+		return True
+	
 	def open_suggestions_panel(self, wdg):
 		assert self.name in SenderHeaders
 
@@ -2051,7 +2063,7 @@ class GemlvComposerHeader(gtk.HBox):
 		win.set_transient_for(win_comp)
 		win.button_edit.hide()
 		win.connect('items-add', lambda addressbrowser, items: setattr(self, 'value', items[0]))
-
+		
 		# load those (self-) addresses from the participants database which are in correspondence with the current recipients
 		recipients = get_composer_all_recipients_emails()
 		participants = query_participants(recipients)
@@ -2071,7 +2083,7 @@ class GemlvComposerHeader(gtk.HBox):
 					_("%d exchange(s) with:") % suggestion['total_correspondences'],
 					glib.markup_escape_text(', '.join(suggestion['their_addresses']))
 				)
-				win.addresslist_model.append([our_address_line, label])
+				win.addresslist_model.append([AddressLine(MimeDecoded(our_address_line)), label])
 
 		return True
 
