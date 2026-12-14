@@ -2717,29 +2717,45 @@ def get_mime_by_data(data):
 	return ContentTypeString(Magic.buffer(data))
 
 def act_open():
-	eml = get_part_by_itpath()
-	if eml is None: return
-	open_payload_as_temp_file(eml)
+	itpaths = selection_parts.get_selected_rows()[1]
+	emls = [eml for eml in (get_part_by_itpath(itpath) for itpath in itpaths) if eml is not None]
+	if not emls: return
+	open_payloads_as_temp_files(emls)
 
 def open_payload_as_temp_file(eml):
-	fd, tmppath = mkstemp(prefix = PROGNAME + '-', suffix = get_attachment_extension(eml))
-	try:
-		save_to_filedescriptor(eml, fd)
+	open_payloads_as_temp_files([eml])
+
+def unlink_all_or_else(paths):
+	for path in paths:
+		unlink_or_else(path)
+
+def open_payloads_as_temp_files(emls):
+	"""
+	Save each part into its own temporary file, and open them all with one run of the opener program,
+	passing every file as an argument. The temporary files are removed after the opener exits.
+	"""
+	tmppaths = []
+	for eml in emls:
+		fd, tmppath = mkstemp(prefix = PROGNAME + '-', suffix = get_attachment_extension(eml))
 		try:
-			fh = os.fdopen(fd, 'r')
-			xattr.set(fh, {XATTR_CHARSET: eml.header[HDR_CT].param['charset'].decoded, XATTR_TYPE: eml.content_type}, tmppath)
-			fh.close()
-		except Exception as e:
+			save_to_filedescriptor(eml, fd)
+			try:
+				fh = os.fdopen(fd, 'r')
+				xattr.set(fh, {XATTR_CHARSET: eml.header[HDR_CT].param['charset'].decoded, XATTR_TYPE: eml.content_type}, tmppath)
+				fh.close()
+			except Exception as e:
+				e.filename = tmppath
+				traceback.print_exc()
+				save_exception_traceback(e, traceback.extract_stack(), traceback.format_exc())
+				display_error(e, async=True, icon=gtk.MESSAGE_WARNING)
+		except OSError as e:
+			unlink_or_else(tmppath)
 			e.filename = tmppath
-			traceback.print_exc()
-			save_exception_traceback(e, traceback.extract_stack(), traceback.format_exc())
-			display_error(e, async=True, icon=gtk.MESSAGE_WARNING)
-	except OSError as e:
-		unlink_or_else(tmppath)
-		e.filename = tmppath
-		display_error(e)
-		return
-	run_async(cliArgs.opener, cliArgs.opener_args + [tmppath], postrun=[os.unlink, tmppath])
+			display_error(e)
+			continue
+		tmppaths.append(tmppath)
+	if tmppaths:
+		run_async(cliArgs.opener, cliArgs.opener_args + tmppaths, postrun=[unlink_all_or_else, tmppaths])
 
 
 def calc_attachment_name(part, n=None):
@@ -2963,11 +2979,11 @@ def on_select_parts(selection):
 	if len(itpaths) > 1:
 		panel_btnbox.show()
 		lbl_right.set_markup(_("Multiple (%s) selected attachments") % (len(itpaths)))
-		btn_open.hide()
+		btn_open.show()
 		btn_save.set_label(_("Save All"))
 		panel_content_image.hide()
 		spanel_content.hide()
-		btn_open2.set_sensitive(False)
+		btn_open2.set_sensitive(True)
 		btn_save2.set_sensitive(True)
 		menubutton_filters.set_sensitive(False)
 	else:
