@@ -1592,6 +1592,10 @@ def popup_composer_attachments_menu(itpath, button, event_time, position_func=No
 	panel_attachments.set_data('context-menu-targets', itpaths)
 	parts = [Attachments[itpath][COL_ATTACHMENTS_EML] for itpath in itpaths]
 	has_origin = bool(parts) and all(get_attachment_origin_path(part) for part in parts)
+	plural = len(parts) > 1
+	menuitem_comp_att_open_mem.set_label(_("Open attachments") if plural else _("Open attachment"))
+	menuitem_comp_att_open_disk.set_label(_("Open original files") if plural else _("Open original file"))
+	menuitem_comp_att_open_dir.set_label(_("Open original directories") if plural else _("Open original directory"))
 	menuitem_comp_att_open_mem.set_sensitive(bool(parts) and all(part.payload_encoded != '' for part in parts))
 	menuitem_comp_att_open_disk.set_sensitive(has_origin)
 	menuitem_comp_att_open_dir.set_sensitive(has_origin)

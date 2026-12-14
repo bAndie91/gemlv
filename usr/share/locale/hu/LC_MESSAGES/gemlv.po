@@ -518,11 +518,20 @@ msgstr "Kapcsolattartási Cím Választó"
 msgid "Open attachment"
 msgstr "Csatolmány megnyitása"
 
+msgid "Open attachments"
+msgstr "Csatolmányok megnyitása"
+
 msgid "Open original file"
 msgstr "Eredeti fájl megnyitása"
 
+msgid "Open original files"
+msgstr "Eredeti fájlok megnyitása"
+
 msgid "Open original directory"
 msgstr "Eredeti könyvtár megnyitása"
+
+msgid "Open original directories"
+msgstr "Eredeti könyvtárak megnyitása"
 
 msgid "Rename"
 msgstr "Átnevezés"
