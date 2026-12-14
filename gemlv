@@ -1558,17 +1558,41 @@ def open_comp_hdr_menu(widget, event):
 		return True
 	return False
 
-def on_composer_attachments_pressed(widget, event):
+def on_attachments_menu_pressed(widget, event):
 	# The menu acts on the selection, which right clicking would just collapse to the row under the pointer.
 	# The menu opens on button release instead, and adds that row to the selection.
 	return event.button == gui_toolkits.MOUSE_BUTTON_RIGHT
 
-def on_composer_attachments_clicked(widget, event):
+def on_attachments_menu_released(widget, event, popup_menu):
 	if event.button == gui_toolkits.MOUSE_BUTTON_RIGHT:
-		pathinfo = panel_attachments.get_path_at_pos(int(event.x), int(event.y))
-		popup_composer_attachments_menu(pathinfo[0] if pathinfo else None, event.button, event.time)
+		pathinfo = widget.get_path_at_pos(int(event.x), int(event.y))
+		popup_menu(pathinfo[0] if pathinfo else None, event.button, event.time)
 		return True
 	return False
+
+def select_additional_row(treeview, itpath, changed_handler=None):
+	"""
+	Add the row to the treeview's selection, keeping the rows selected already, and give it the focus.
+	Return the selected rows.
+	The changed_handler of the selection is not called while the selection is rebuilt.
+	"""
+	selection = treeview.get_selection()
+	itpaths = selection.get_selected_rows()[1]
+	if itpath not in itpaths:
+		itpaths = itpaths + [itpath]
+	treeview.grab_focus()
+	if changed_handler is not None:
+		selection.handler_block_by_func(changed_handler)
+	try:
+		# Moving the cursor narrows the selection down to that row, so select the others again.
+		treeview.set_cursor(itpath)
+		selection.unselect_all()
+		for selected_itpath in itpaths:
+			selection.select_path(selected_itpath)
+	finally:
+		if changed_handler is not None:
+			selection.handler_unblock_by_func(changed_handler)
+	return selection.get_selected_rows()[1]
 
 def popup_composer_attachments_menu(itpath, button, event_time, position_func=None):
 	"""
@@ -1576,18 +1600,10 @@ def popup_composer_attachments_menu(itpath, button, event_time, position_func=No
 	If itpath is given, that row is added to the selection and gets the focus.
 	A menu item is enabled only if it applies to every selected row.
 	"""
-	selection = panel_attachments.get_selection()
-	itpaths = selection.get_selected_rows()[1]
 	if itpath is not None:
-		if itpath not in itpaths:
-			itpaths = itpaths + [itpath]
-		panel_attachments.grab_focus()
-		# Moving the cursor narrows the selection down to that row, so select the others again.
-		panel_attachments.set_cursor(itpath)
-		selection.unselect_all()
-		for selected_itpath in itpaths:
-			selection.select_path(selected_itpath)
-		itpaths = selection.get_selected_rows()[1]
+		itpaths = select_additional_row(panel_attachments, itpath)
+	else:
+		itpaths = panel_attachments.get_selection().get_selected_rows()[1]
 	# The actions run on these rows, even if the selection changes in the meantime.
 	panel_attachments.set_data('context-menu-targets', itpaths)
 	parts = [Attachments[itpath][COL_ATTACHMENTS_EML] for itpath in itpaths]
@@ -1602,6 +1618,42 @@ def popup_composer_attachments_menu(itpath, button, event_time, position_func=No
 	menuitem_comp_att_rename.set_sensitive(bool(parts))
 	menuitem_comp_att_detach.set_sensitive(bool(parts))
 	menu_composer_attachments.popup(None, None, position_func, button, event_time)
+
+def popup_viewer_attachments_menu(itpath, button, event_time, position_func=None):
+	"""
+	Open the attachments' context menu on the selected rows, the same way as in composer mode.
+	If itpath is given, that row is added to the selection and gets the focus.
+	"""
+	itpaths = selection_parts.get_selected_rows()[1]
+	if itpath is not None:
+		# Rebuilding the selection would load the content of every row it narrows down to, so do that once at the end.
+		new_itpaths = select_additional_row(panel_parts, itpath, on_select_parts)
+		if new_itpaths != itpaths:
+			itpaths = new_itpaths
+			on_select_parts(selection_parts)
+	# The actions run on these rows, even if the selection changes in the meantime.
+	panel_parts.set_data('context-menu-targets', itpaths)
+	plural = len(itpaths) > 1
+	menuitem_view_att_open.set_label(_("Open attachments") if plural else _("Open attachment"))
+	menuitem_view_att_save.set_label(_("Save attachments") if plural else _("Save attachment"))
+	menuitem_view_att_save_struct.set_label(_("Save attachments (keep structure)") if plural else _("Save attachment (keep structure)"))
+	menuitem_view_att_copy_name.set_label(_("Copy attachment names") if plural else _("Copy attachment name"))
+	for menuitem in (menuitem_view_att_open, menuitem_view_att_save, menuitem_view_att_copy_name):
+		menuitem.set_sensitive(bool(itpaths))
+	# Keeping the structure differs from plain saving only if the rows are on several MIME levels, or a row has sub-parts to save into a directory.
+	levels = set(len(selected_itpath) for selected_itpath in itpaths)
+	has_subparts = any(Parts.iter_has_child(Parts.get_iter(selected_itpath)) for selected_itpath in itpaths)
+	menuitem_view_att_save_struct.set_sensitive(len(levels) > 1 or has_subparts)
+	menu_viewer_attachments.popup(None, None, position_func, button, event_time)
+
+def on_keypress_parts(tv, event):
+	if event.keyval == gtk.gdk.keyval_from_name('Menu'):
+		itpath = None
+		if selection_parts.count_selected_rows() == 0:
+			itpath, _col = panel_parts.get_cursor()
+		popup_viewer_attachments_menu(itpath, 3, event.time, lambda _menu: gui_toolkits.coordinates(panel_parts, gtk.CORNER_TOP_LEFT))
+		return True
+	return False
 
 def act_composer_header_menuitem_clicked(mi, hname=None):
 	if hname is None:
@@ -2750,7 +2802,9 @@ def get_mime_by_data(data):
 	return ContentTypeString(Magic.buffer(data))
 
 def act_open():
-	itpaths = selection_parts.get_selected_rows()[1]
+	open_parts(selection_parts.get_selected_rows()[1])
+
+def open_parts(itpaths):
 	emls = [eml for eml in (get_part_by_itpath(itpath) for itpath in itpaths) if eml is not None]
 	if not emls: return
 	open_payloads_as_temp_files(emls)
@@ -2836,7 +2890,9 @@ def part_filename_by_iteratorpath(itpath, prefix='part', add_extension=True, add
 	return fname
 
 def act_save_struct():
-	itpaths = selection_parts.get_selected_rows()[1]
+	save_parts_with_structure(selection_parts.get_selected_rows()[1])
+
+def save_parts_with_structure(itpaths):
 	savedir = choose_save_folder()
 	if savedir is not None:
 		for n in range(len(itpaths)):
@@ -2887,7 +2943,9 @@ def act_save_struct_inner(savedir, iterator):
 		save_to_file(part, savefile)
 
 def act_save():
-	itpaths = selection_parts.get_selected_rows()[1]
+	save_parts(selection_parts.get_selected_rows()[1])
+
+def save_parts(itpaths):
 	if len(itpaths) == 1:
 		itpath = itpaths[0]
 		eml = get_part_by_itpath(itpath)
@@ -2903,6 +2961,14 @@ def act_save():
 				savefile = os.path.join(savedir, basename)
 				save_to_file(eml, savefile)
 
+def copy_part_names(itpaths):
+	"""Copy the parts' names as shown in the tree (empty for nameless parts), one per line, as a single clipboard item."""
+	gtk.Clipboard().set_text('\n'.join(get_part_by_itpath(itpath).filename for itpath in itpaths))
+
+def act_viewer_attachment_menu_item_activated(mi, func):
+	itpaths = panel_parts.get_data('context-menu-targets')
+	if not itpaths: raise ValueError
+	func(itpaths)
 
 def save_to_file(eml, filename, ask_overwrite=True, consider_preamble=False):
 	if ask_overwrite:
@@ -5159,6 +5225,7 @@ panel_content_image = gtk.Frame()
 spanel_content = gtk.ScrolledWindow()
 panel_content = TextView(buffer=TextBuffer())
 hyperlink_context_menu = gui_toolkits.Menu()
+menu_viewer_attachments = gui_toolkits.Menu()
 tb_controls = Toolbar()
 menu_filters = gui_toolkits.Menu()
 
@@ -5219,6 +5286,9 @@ spanel_content.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 panel_parts.set_headers_visible(False)
 panel_parts.drag_source_set(gtk.gdk.BUTTON1_MASK, [], gtk.gdk.ACTION_COPY)
 panel_parts.connect('button-press-event', on_panel_parts_button_press_event)
+panel_parts.connect('button-press-event', on_attachments_menu_pressed)
+panel_parts.connect('button-release-event', on_attachments_menu_released, popup_viewer_attachments_menu)
+panel_parts.connect('key-press-event', on_keypress_parts)
 panel_parts.connect('drag-begin', drag_part_begin)
 panel_parts.connect('drag-data-get', drag_part_data)
 panel_parts.connect('drag-end', drag_part_end)
@@ -5282,6 +5352,21 @@ def manipulate_menubutton_mdn_label():
 manipulate_menubutton_mdn_label()
 setup_treeview__icon_label(panel_parts)
 add_size_column(panel_parts, COL_PARTS_SIZE_LABEL)
+
+# context menu on attachments panel (viewer mode)
+menuitem_view_att_open = StockMenuItem(stock_id=gtk.STOCK_OPEN, label=_("Open attachment"))
+menuitem_view_att_open.connect('activate', act_viewer_attachment_menu_item_activated, open_parts)
+menu_viewer_attachments.append(menuitem_view_att_open)
+menuitem_view_att_save = StockMenuItem(stock_id=gtk.STOCK_SAVE, label=_("Save attachment"))
+menuitem_view_att_save.connect('activate', act_viewer_attachment_menu_item_activated, save_parts)
+menu_viewer_attachments.append(menuitem_view_att_save)
+menuitem_view_att_save_struct = StockMenuItem(stock_id=gtk.STOCK_SAVE, label=_("Save attachment (keep structure)"))
+menuitem_view_att_save_struct.connect('activate', act_viewer_attachment_menu_item_activated, save_parts_with_structure)
+menu_viewer_attachments.append(menuitem_view_att_save_struct)
+menuitem_view_att_copy_name = StockMenuItem(stock_id=gtk.STOCK_COPY, label=_("Copy attachment name"))
+menuitem_view_att_copy_name.connect('activate', act_viewer_attachment_menu_item_activated, copy_part_names)
+menu_viewer_attachments.append(menuitem_view_att_copy_name)
+menu_viewer_attachments.show_all()
 
 tb_controls.append_items([
 	GlobalNamedObject(StockToolIcon(iconname='emblem-generic', tooltiptext=_("Low importance")), 'stck_unimp'),
@@ -5383,8 +5468,8 @@ panel_attachments.set_reorderable(True)
 panel_attachments.connect('drag-data-received', drop_attachment_reorder_data)
 panel_attachments.connect('drag-drop', drop_attachment_reorder_drop)
 panel_attachments.connect('key-press-event', on_keypress_attachments)
-panel_attachments.connect('button-press-event', on_composer_attachments_pressed)
-panel_attachments.connect('button-release-event', on_composer_attachments_clicked)
+panel_attachments.connect('button-press-event', on_attachments_menu_pressed)
+panel_attachments.connect('button-release-event', on_attachments_menu_released, popup_composer_attachments_menu)
 panel_upper.set_position(int(Props['ui/composer/headers/width'] or (win_comp.get_default_size()[0] - 242)))
 panel_upper.connect('notify::position', lambda paned, pos: timer2_once(1.5, lambda: Props.__setitem__('ui/composer/headers/width', paned.get_position())))
 panel_compose.set_position(int(Props['ui/composer/headers/height'] or 125))

@@ -521,6 +521,24 @@ msgstr "Csatolmány megnyitása"
 msgid "Open attachments"
 msgstr "Csatolmányok megnyitása"
 
+msgid "Save attachment"
+msgstr "Csatolmány mentése"
+
+msgid "Save attachments"
+msgstr "Csatolmányok mentése"
+
+msgid "Save attachment (keep structure)"
+msgstr "Csatolmány mentése (struktúrát megőrizve)"
+
+msgid "Save attachments (keep structure)"
+msgstr "Csatolmányok mentése (struktúrát megőrizve)"
+
+msgid "Copy attachment name"
+msgstr "Csatolmány nevének másolása"
+
+msgid "Copy attachment names"
+msgstr "Csatolmányok neveinek másolása"
+
 msgid "Open original file"
 msgstr "Eredeti fájl megnyitása"
 
