@@ -1559,15 +1559,33 @@ def open_comp_hdr_menu(widget, event):
 
 def on_composer_attachments_clicked(widget, event):
 	if event.button == gui_toolkits.MOUSE_BUTTON_RIGHT:
-		itpath, _col = panel_attachments.get_cursor()
-		if itpath is not None:
-			it = Attachments.get_iter(itpath)
-			part = Attachments[it][COL_ATTACHMENTS_EML]
-			menuitem_comp_att_open_mem.set_sensitive(part.payload_encoded != '')
-			menuitem_comp_att_open_disk.set_sensitive(hasattr(part._ll_email, 'payload_data_origin_path'))
-
-		menu_composer_attachments.popup(None, None, None, event.button, event.time)
+		pathinfo = panel_attachments.get_path_at_pos(int(event.x), int(event.y))
+		popup_composer_attachments_menu(pathinfo[0] if pathinfo else None, event.button, event.time)
 		return True
+	return False
+
+def popup_composer_attachments_menu(itpath, button, event_time, position_func=None):
+	"""
+	Open the attachments' context menu for the row at itpath, or for the cursor row if itpath is None.
+	The menu actions work on a single attachment, so that row stays the only selected one.
+	"""
+	if itpath is None:
+		itpath, _col = panel_attachments.get_cursor()
+	if itpath is not None:
+		selection = panel_attachments.get_selection()
+		selection.unselect_all()
+		panel_attachments.set_cursor(itpath)
+		selection.select_path(itpath)
+		part = Attachments[itpath][COL_ATTACHMENTS_EML]
+		menuitem_comp_att_open_mem.set_sensitive(part.payload_encoded != '')
+		menuitem_comp_att_open_disk.set_sensitive(hasattr(part._ll_email, 'payload_data_origin_path'))
+	panel_attachments.set_data('context-menu-open', True)
+	menu_composer_attachments.popup(None, None, position_func, button, event_time)
+
+def on_composer_attachments_focus_out(treeview, event):
+	# The context menu takes the focus away, but the row it was opened for must stay selected.
+	if not treeview.get_data('context-menu-open'):
+		treeview.get_selection().unselect_all()
 	return False
 
 def act_composer_header_menuitem_clicked(mi, hname=None):
@@ -4482,7 +4500,7 @@ def on_keypress_attachments(tv, event):
 		update_composer_status_message()
 		return True
 	if event.keyval == gtk.gdk.keyval_from_name('Menu'):
-		menu_composer_attachments.popup(None, None, lambda _menu: gui_toolkits.coordinates(panel_attachments, gtk.CORNER_TOP_LEFT), 3, event.time)
+		popup_composer_attachments_menu(None, 3, event.time, lambda _menu: gui_toolkits.coordinates(panel_attachments, gtk.CORNER_TOP_LEFT))
 		return True
 	if event.keyval == gtk.gdk.keyval_from_name('F2'):
 		itpath, _col = panel_attachments.get_cursor()
@@ -5306,7 +5324,7 @@ panel_attachments.get_selection().set_mode(gtk.SELECTION_MULTIPLE)
 panel_attachments.set_reorderable(True)
 panel_attachments.connect('drag-data-received', drop_attachment_reorder_data)
 panel_attachments.connect('drag-drop', drop_attachment_reorder_drop)
-panel_attachments.connect('focus-out-event', lambda w, e: w.get_selection().unselect_all())
+panel_attachments.connect('focus-out-event', on_composer_attachments_focus_out)
 panel_attachments.connect('key-press-event', on_keypress_attachments)
 panel_attachments.connect('button-release-event', on_composer_attachments_clicked)
 panel_upper.set_position(int(Props['ui/composer/headers/width'] or (win_comp.get_default_size()[0] - 242)))
@@ -5368,6 +5386,7 @@ menuitem_comp_att_detach = StockMenuItem(stock_id=gtk.STOCK_REMOVE, label=_("Det
 menuitem_comp_att_detach.connect('activate', act_composer_attachment_menu_item_activated, act_composer_attachment_menu_detach)
 menu_composer_attachments.append(menuitem_comp_att_detach)
 menu_composer_attachments.show_all()
+menu_composer_attachments.connect('deactivate', lambda menu: panel_attachments.set_data('context-menu-open', False))
 
 tb_compose.append_items([
 	GlobalNamedObject(ActionStockToolButton(iconname='mail-send', label=_("Send"), tooltip=_("Send")+'\n'+_("Right click:")+' '+_("Save As in ready-to-send format"),
