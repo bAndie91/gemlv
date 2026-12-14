@@ -4117,7 +4117,7 @@ class AddressBrowser(gtk.Window):
 		self.treeview.set_rules_hint(True)
 		self.treeview.insert_column_with_attributes(0, '', gtk.CellRendererText(), markup=1)
 		# show only rows which match to the text typed by the user (substring match)
-		self.listfilter.set_visible_func(lambda mo, it, entry: mo[it][0] is not None and mo[it][0].find(entry.get_text())>-1, entry)
+		self.listfilter.set_visible_func(lambda mo, it, entry: mo[it][0] is not None and mo[it][0].lower().find(entry.get_text().lower())>-1, entry)
 		self.b_add.set_sensitive(False)
 
 		entry.set_icon_from_stock(1, gtk.STOCK_FIND)
