@@ -661,7 +661,7 @@ def load_parts(eml, model, parent_it):
 	stock = gui_toolkits.get_stock_icon_by_mime(eml.content_type.main, eml.content_type.sub)
 	pixb = None
 
-	iterator = model.append(parent_it, [eml, label, stock, pixb, {}])
+	iterator = model.append(parent_it, [eml, label, stock, pixb, {}, human_size(eml.size_decoded_approx)])
 
 	# Note: buggy or incomplete Content-Type (eg. "Content-Type: pdf") is reported as text/plain by email module
 	if PartPrimary is None and eml.content_type == MIMETYPE_TEXT:
@@ -707,7 +707,7 @@ def replace_pgp_encrypted_part(model, iterator):
 	else:
 		iconname = 'changes-prevent'
 		# place a hidden TreeViewRow under this row to have the expander show up
-		model.append(iterator, [None, '', '', None, {}])
+		model.append(iterator, [None, '', '', None, {}, ''])
 		panel_parts.collapse_row(model.get_path(iterator))
 		model[iterator][COL_PARTS_INFO]['gpg-encrypted-part'] = True
 
@@ -3243,7 +3243,7 @@ def get_all_parent_parts(part_asked):
 			yield level, Parts[it][COL_PARTS_EML], Parts[it][COL_PARTS_INFO]
 
 
-COL_PARTS_EML, COL_PARTS_LABEL_MARKUP, COL_PARTS_ICONNAME, COL_PARTS_ICON, COL_PARTS_INFO = range(5)
+COL_PARTS_EML, COL_PARTS_LABEL_MARKUP, COL_PARTS_ICONNAME, COL_PARTS_ICON, COL_PARTS_INFO, COL_PARTS_SIZE_LABEL = range(6)
 COL_ATTACHMENTS_EML, COL_ATTACHMENTS_LABEL_MARKUP, COL_ATTACHMENTS_ICONNAME, COL_ATTACHMENTS_ICON, COL_ATTACHMENTS_SIZE_LABEL, COL_ATTACHMENTS_CHECKSUM = range(6)
 assert COL_PARTS_LABEL_MARKUP == COL_ATTACHMENTS_LABEL_MARKUP
 assert COL_PARTS_ICONNAME == COL_ATTACHMENTS_ICONNAME
@@ -3265,6 +3265,14 @@ def setup_treeview__icon_label(tv, label_edit_cb=None):
 	tvc.add_attribute(cr_txt, 'markup', COL_ATTACHMENTS_LABEL_MARKUP)
 	tvc.add_attribute(cr_pix, 'icon-name', COL_ATTACHMENTS_ICONNAME)
 	tvc.add_attribute(cr_pix, 'pixbuf', COL_ATTACHMENTS_ICON)
+
+def add_size_column(tv, colnum):
+	tvc = gtk.TreeViewColumn()
+	cr_txt = gtk.CellRendererText()
+	cr_txt.set_alignment(1, 0)
+	tvc.pack_start(cr_txt, True)
+	tvc.add_attribute(cr_txt, 'text', colnum)
+	tv.append_column(tvc)
 
 
 class ComposerHeaderValidationError(Exception):
@@ -5034,7 +5042,7 @@ panel_view_subject = gtk.Label(' ')
 spanel_view_subject = gui_toolkits.Scrollable(panel_view_subject)
 panel_body = gtk.HPaned()
 spanel_parts = gtk.ScrolledWindow()
-Parts = gui_toolkits.TreeStore(gobject.TYPE_PYOBJECT, str, str, gtk.gdk.Pixbuf, gobject.TYPE_PYOBJECT)  # update COL_PARTS_* constants if changed
+Parts = gui_toolkits.TreeStore(gobject.TYPE_PYOBJECT, str, str, gtk.gdk.Pixbuf, gobject.TYPE_PYOBJECT, str)  # update COL_PARTS_* constants if changed
 panel_parts = gtk.TreeView(Parts)
 selection_parts = panel_parts.get_selection()
 panel_right = gtk.VBox()
@@ -5173,6 +5181,7 @@ def manipulate_menubutton_mdn_label():
 	menubutton_mdn.set_markup(PMU_WARN + l + PMU_WARN_CLOSE)
 manipulate_menubutton_mdn_label()
 setup_treeview__icon_label(panel_parts)
+add_size_column(panel_parts, COL_PARTS_SIZE_LABEL)
 
 tb_controls.append_items([
 	GlobalNamedObject(StockToolIcon(iconname='emblem-generic', tooltiptext=_("Low importance")), 'stck_unimp'),
@@ -5351,12 +5360,7 @@ tb_compose.append_items([
 
 # Add columns to Composer's Attachments panel
 setup_treeview__icon_label(panel_attachments, label_edit_cb=rename_attachment)
-tvc = gtk.TreeViewColumn()
-cr_txt = gtk.CellRendererText()
-cr_txt.set_alignment(1, 0)
-tvc.pack_start(cr_txt, True)
-tvc.add_attribute(cr_txt, 'text', COL_ATTACHMENTS_SIZE_LABEL)
-panel_attachments.append_column(tvc)
+add_size_column(panel_attachments, COL_ATTACHMENTS_SIZE_LABEL)
 
 
 [CustomHeadersStore.append([h]) for h in sorted(AdvancedHeaders)]
