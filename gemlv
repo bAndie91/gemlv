@@ -4171,8 +4171,9 @@ def act_composer_attachment_menu_rename(opts):
 	start_renaming_attachments(opts.treeview_iterator_paths)
 
 def start_renaming_attachments(itpaths):
-	"""Rename the attachments in place, one after another. Escape ends the sequence."""
+	"""Rename the attachments in place, one after another. Escape ends the sequence. The selection is restored afterwards."""
 	panel_attachments.set_data('rename-queue', list(itpaths))
+	panel_attachments.set_data('rename-selection', list(itpaths))
 	rename_next_attachment()
 
 def rename_next_attachment():
@@ -4185,7 +4186,25 @@ def rename_next_attachment():
 			# Row was deleted in meantime.
 			continue
 		start_renaming_attachment(itpath)
-		break
+		return False
+	restore_attachments_selection()
+	return False  # for glib.idle_add
+
+def cancel_renaming_attachments(cellrenderer):
+	panel_attachments.set_data('rename-queue', None)
+	glib.idle_add(restore_attachments_selection)
+
+def restore_attachments_selection():
+	"""Renaming a row narrows the selection down to it, so select the rows renamed in the sequence again."""
+	itpaths = panel_attachments.get_data('rename-selection')
+	panel_attachments.set_data('rename-selection', None)
+	selection = panel_attachments.get_selection()
+	for itpath in itpaths or []:
+		try:
+			Attachments.get_iter(itpath)
+		except ValueError:
+			continue
+		selection.select_path(itpath)
 	return False  # for glib.idle_add
 
 def start_renaming_attachment(itpath):
@@ -5443,7 +5462,7 @@ tb_compose.append_items([
 setup_treeview__icon_label(panel_attachments, label_edit_cb=rename_attachment)
 # Continue renaming the next selected attachment once this one is done (not directly, as the editing is still finishing).
 panel_attachments.get_data('edit-cellrenderer').connect('edited', lambda cr, path, new_text: glib.idle_add(rename_next_attachment))
-panel_attachments.get_data('edit-cellrenderer').connect('editing-canceled', lambda cr: panel_attachments.set_data('rename-queue', None))
+panel_attachments.get_data('edit-cellrenderer').connect('editing-canceled', cancel_renaming_attachments)
 add_size_column(panel_attachments, COL_ATTACHMENTS_SIZE_LABEL)
 
 
