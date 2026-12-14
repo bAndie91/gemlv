@@ -1594,14 +1594,7 @@ def popup_composer_attachments_menu(itpath, button, event_time, position_func=No
 	menuitem_comp_att_open_dir.set_sensitive(has_origin)
 	menuitem_comp_att_rename.set_sensitive(bool(parts))
 	menuitem_comp_att_detach.set_sensitive(bool(parts))
-	panel_attachments.set_data('context-menu-open', True)
 	menu_composer_attachments.popup(None, None, position_func, button, event_time)
-
-def on_composer_attachments_focus_out(treeview, event):
-	# The context menu takes the focus away, but the selected rows it acts on must stay selected.
-	if not treeview.get_data('context-menu-open'):
-		treeview.get_selection().unselect_all()
-	return False
 
 def act_composer_header_menuitem_clicked(mi, hname=None):
 	if hname is None:
@@ -5363,7 +5356,6 @@ panel_attachments.get_selection().set_mode(gtk.SELECTION_MULTIPLE)
 panel_attachments.set_reorderable(True)
 panel_attachments.connect('drag-data-received', drop_attachment_reorder_data)
 panel_attachments.connect('drag-drop', drop_attachment_reorder_drop)
-panel_attachments.connect('focus-out-event', on_composer_attachments_focus_out)
 panel_attachments.connect('key-press-event', on_keypress_attachments)
 panel_attachments.connect('button-press-event', on_composer_attachments_pressed)
 panel_attachments.connect('button-release-event', on_composer_attachments_clicked)
@@ -5426,7 +5418,6 @@ menuitem_comp_att_detach = StockMenuItem(stock_id=gtk.STOCK_REMOVE, label=_("Det
 menuitem_comp_att_detach.connect('activate', act_composer_attachment_menu_item_activated, act_composer_attachment_menu_detach)
 menu_composer_attachments.append(menuitem_comp_att_detach)
 menu_composer_attachments.show_all()
-menu_composer_attachments.connect('deactivate', lambda menu: panel_attachments.set_data('context-menu-open', False))
 
 tb_compose.append_items([
 	GlobalNamedObject(ActionStockToolButton(iconname='mail-send', label=_("Send"), tooltip=_("Send")+'\n'+_("Right click:")+' '+_("Save As in ready-to-send format"),
