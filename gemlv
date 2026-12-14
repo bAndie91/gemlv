@@ -2062,6 +2062,7 @@ class GemlvComposerHeader(gtk.HBox):
 		win.set_title(_("Contact Address Chooser"))
 		win.set_transient_for(win_comp)
 		win.button_edit.hide()
+		win.button_reload.hide()
 		win.connect('items-add', lambda addressbrowser, items: setattr(self, 'value', items[0]))
 		
 		# load those (self-) addresses from the participants database which are in correspondence with the current recipients
@@ -4085,6 +4086,7 @@ class AddressBrowser(gtk.Window):
 	__gsignals__ = {
 		'items-add': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_BOOLEAN, (gobject.TYPE_PYOBJECT,)),
 		'items-edit': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_BOOLEAN, (gobject.TYPE_PYOBJECT,)),
+		'items-reload': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_BOOLEAN, ()),
 		'close': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_BOOLEAN, ()),
 	}
 
@@ -4100,6 +4102,7 @@ class AddressBrowser(gtk.Window):
 		box_buttons = gtk.HBox(True, 2)
 		self.b_add = StockButton(stock=gtk.STOCK_ADD)
 		self.b_edit = StockButton(stock=gtk.STOCK_EDIT)
+		self.b_reload = StockButton(stock=gtk.STOCK_REFRESH, label=_("Reload"))
 		b_close = StockButton(stock=gtk.STOCK_CLOSE)
 
 		self.set_modal(modal_window)
@@ -4128,6 +4131,7 @@ class AddressBrowser(gtk.Window):
 		b_close.connect('clicked', self.click_close)
 		self.b_add.connect('clicked', self.click_add)
 		self.b_edit.connect('clicked', self.click_edit)
+		self.b_reload.connect('clicked', self.click_reload)
 
 		self.add(box)
 		box.pack_start(entry, False, True)
@@ -4136,6 +4140,7 @@ class AddressBrowser(gtk.Window):
 		box.pack_start(box_buttons, False, True)
 		box_buttons.pack_start(self.b_add, True, False)
 		box_buttons.pack_start(self.b_edit, True, False)
+		box_buttons.pack_start(self.b_reload, True, False)
 		box_buttons.pack_start(b_close, True, False)
 		self.show_all()
 
@@ -4151,6 +4156,9 @@ class AddressBrowser(gtk.Window):
 
 	def click_edit(self, *_x):
 		self.emit('items-edit', self.get_selection())
+
+	def click_reload(self, *_x):
+		self.emit('items-reload')
 
 	def get_address_at_path(self, flt_path):
 		"""Return the address of the row at the given path of the (filtered) treeview."""
@@ -4177,6 +4185,10 @@ class AddressBrowser(gtk.Window):
 	@property
 	def button_edit(self):
 		return self.b_edit
+
+	@property
+	def button_reload(self):
+		return self.b_reload
 
 def act_addressbook():
 	if win_comp.get_data('addressbook-window'):
@@ -4208,6 +4220,15 @@ def act_addressbook():
 		win_comp.remove_data('addressbook-window')
 		win_comp.remove_data('addressbook-mod')
 
+	def load_addresses(addressbrowser):
+		addresslist = addressbrowser.addresslist_model
+		addresslist.clear()
+		gemlv.addressbook.load(
+			callback = lambda addr, addresslist: addresslist.append([addr, glib.markup_escape_text(addr)]),
+			error_handler = lambda e: display_error(e),
+			userdata = addresslist, gettext = _)
+		update_addressbook_highlights(addresslist)
+
 	win = AddressBrowser(modal_window=False)
 	addresslist = win.addresslist_model
 	win_comp.set_data('addressbook-window', win)
@@ -4222,17 +4243,14 @@ def act_addressbook():
 	if win_comp.get_visible():
 		win.connect('items-add', on_items_add)
 	win.connect('items-edit', on_edit)
+	win.connect('items-reload', load_addresses)
 	win.connect('close', on_close)
 
 	if not gemlv.addressbook.get_paths():
 		gemlv.addressbook.create(section='gemlv.auto')
 		gemlv.addressbook.create(section='gemlv.manual')
 
-	gemlv.addressbook.load(
-		callback = lambda addr, addresslist: addresslist.append([addr, glib.markup_escape_text(addr)]),
-		error_handler = lambda e: display_error(e),
-		userdata = addresslist, gettext = _)
-	update_addressbook_highlights(addresslist)
+	load_addresses(win)
 
 	return True
 

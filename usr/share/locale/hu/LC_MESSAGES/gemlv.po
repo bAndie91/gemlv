@@ -211,6 +211,9 @@ msgstr "Mentés másként..."
 msgid "Addressbook"
 msgstr "Címtár"
 
+msgid "Reload"
+msgstr "Újratöltés"
+
 msgid "Attach Files"
 msgstr "Fájlok csatolása"
 
