@@ -3764,7 +3764,8 @@ def build_newemail(with_attachment_data=True):
 	# if there is not Message-ID yet but we want to add it to xattrs on successful sending:
 	msgid = composer_headers.value[HDR_MID]
 	if msgid is None and win_comp.get_data('add-msgid-xattr-on-send'):
-		composer_headers.add(HDR_MID, make_msgid())
+		# not a manual add: this runs from the autosave timer, it must not move the focus
+		composer_headers.add(HDR_MID, make_msgid(), is_manual_call=False)
 
 	result_eml = make_new_blank_email()
 
