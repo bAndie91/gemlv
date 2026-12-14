@@ -4168,7 +4168,25 @@ def act_composer_attachment_menu_open_dir(opts):
 	run_async(cliArgs.opener, cliArgs.opener_args + original_dirs)
 
 def act_composer_attachment_menu_rename(opts):
-	start_renaming_attachment(opts.treeview_iterator_paths[0])
+	start_renaming_attachments(opts.treeview_iterator_paths)
+
+def start_renaming_attachments(itpaths):
+	"""Rename the attachments in place, one after another. Escape ends the sequence."""
+	panel_attachments.set_data('rename-queue', list(itpaths))
+	rename_next_attachment()
+
+def rename_next_attachment():
+	queue = panel_attachments.get_data('rename-queue')
+	while queue:
+		itpath = queue.pop(0)
+		try:
+			Attachments.get_iter(itpath)
+		except ValueError:
+			# Row was deleted in meantime.
+			continue
+		start_renaming_attachment(itpath)
+		break
+	return False  # for glib.idle_add
 
 def start_renaming_attachment(itpath):
 	tvc = panel_attachments.get_data('edit-treeviewcolumn')
@@ -4520,9 +4538,13 @@ def on_keypress_attachments(tv, event):
 		popup_composer_attachments_menu(itpath, 3, event.time, lambda _menu: gui_toolkits.coordinates(panel_attachments, gtk.CORNER_TOP_LEFT))
 		return True
 	if event.keyval == gtk.gdk.keyval_from_name('F2'):
-		itpath, _col = panel_attachments.get_cursor()
-		if itpath is not None:
-			start_renaming_attachment(itpath)
+		itpaths = panel_attachments.get_selection().get_selected_rows()[1]
+		if not itpaths:
+			itpath, _col = panel_attachments.get_cursor()
+			if itpath is not None:
+				itpaths = [itpath]
+		if itpaths:
+			start_renaming_attachments(itpaths)
 		return True
 	return False
 
@@ -5421,6 +5443,9 @@ tb_compose.append_items([
 
 # Add columns to Composer's Attachments panel
 setup_treeview__icon_label(panel_attachments, label_edit_cb=rename_attachment)
+# Continue renaming the next selected attachment once this one is done (not directly, as the editing is still finishing).
+panel_attachments.get_data('edit-cellrenderer').connect('edited', lambda cr, path, new_text: glib.idle_add(rename_next_attachment))
+panel_attachments.get_data('edit-cellrenderer').connect('editing-canceled', lambda cr: panel_attachments.set_data('rename-queue', None))
 add_size_column(panel_attachments, COL_ATTACHMENTS_SIZE_LABEL)
 
 
