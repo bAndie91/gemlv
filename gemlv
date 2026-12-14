@@ -4178,13 +4178,13 @@ def act_addressbook():
 		for item in items:
 			addresslines = getaddresslines([item])
 			if addresslines:
-				item_email = addresslines[0].email
-				if item_email in known_emails:
+				al = addresslines[0]
+				if al.email in known_emails:
 					continue
-				known_emails.append(item_email)
-			new_items.append(item)
+				known_emails.append(al.email)
+				new_items.append(al)
 		if new_items:
-			composer_headers.remove_multi(name='To', value='')
+			composer_headers.remove_multi(name='To', value='')  # remove the empty To field if any
 			composer_headers.add_multi('To', new_items)
 
 	def on_edit(addressbrowser, _items):

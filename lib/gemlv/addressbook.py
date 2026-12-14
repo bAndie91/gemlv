@@ -55,8 +55,8 @@ def load(callback, userdata = None, error_handler = None, gettext = str):
 		for abook_path in abook_files:
 			try:
 				for ln in open(abook_path, 'r'):
-					abook_entry, metadata = laxsplit(ln.strip(), Regexp(r'\t+'), 2)
-					cb_resp = callback(StringWithMetadata(abook_entry, metadata), userdata)
+					abook_entry = ln.strip()
+					cb_resp = callback(abook_entry, userdata)
 					if cb_resp is True:
 						stop = True
 						break
