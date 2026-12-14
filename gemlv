@@ -1640,10 +1640,7 @@ def popup_viewer_attachments_menu(itpath, button, event_time, position_func=None
 	menuitem_view_att_copy_name.set_label(_("Copy attachment names") if plural else _("Copy attachment name"))
 	for menuitem in (menuitem_view_att_open, menuitem_view_att_save, menuitem_view_att_copy_name):
 		menuitem.set_sensitive(bool(itpaths))
-	# Keeping the structure differs from plain saving only if the rows are on several MIME levels, or a row has sub-parts to save into a directory.
-	levels = set(len(selected_itpath) for selected_itpath in itpaths)
-	has_subparts = any(Parts.iter_has_child(Parts.get_iter(selected_itpath)) for selected_itpath in itpaths)
-	menuitem_view_att_save_struct.set_sensitive(len(levels) > 1 or has_subparts)
+	update_save_struct_control(menuitem_view_att_save_struct, itpaths)
 	menu_viewer_attachments.popup(None, None, position_func, button, event_time)
 
 def on_keypress_parts(tv, event):
@@ -2908,9 +2905,11 @@ def act_save_struct_inner(savedir, iterator):
 		if not mimepart_name:
 			mimepart_name = part_filename_by_iteratorpath(itpath, prefix='multipart', add_extension=False)
 		if part.is_multipart():
-			savefile = os.path.join(savedir, part_filename_by_iteratorpath(itpath, prefix='part', add_extension='txt'))
-			# TODO: should we care about overwriting files here?
-			save_to_file(part, savefile, consider_preamble=True)
+			# The text around the sub-parts, if there is any.
+			if part.preamble or part.epilogue:
+				savefile = os.path.join(savedir, part_filename_by_iteratorpath(itpath, prefix='part', add_extension='txt'))
+				# TODO: should we care about overwriting files here?
+				save_to_file(part, savefile, consider_preamble=True)
 		else:
 			body = part.payload_decoded
 		mysavedir = os.path.join(savedir, mimepart_name)
@@ -3071,6 +3070,17 @@ def on_textview_font_changed(tview, oldfont, newfont):
 	cur_slot = Props[propkey+'-slot'] or 'primary'
 	Props[propkey+'-'+cur_slot] = str(newfont)
 
+def update_save_struct_control(control, itpaths):
+	"""
+	Keeping the structure differs from plain saving only if the rows are on several MIME levels,
+	or a row has sub-parts to save into a directory. Otherwise the control is disabled, and says why.
+	"""
+	levels = set(len(itpath) for itpath in itpaths)
+	has_subparts = any(Parts.iter_has_child(Parts.get_iter(itpath)) for itpath in itpaths)
+	has_structure = len(levels) > 1 or has_subparts
+	control.set_sensitive(has_structure)
+	control.set_tooltip_text(None if has_structure else _("There is no structure in the selection to keep"))
+
 def on_select_parts(selection):
 	itpaths = selection.get_selected_rows()[1]
 	stck_sign_good.hide()
@@ -3080,6 +3090,7 @@ def on_select_parts(selection):
 		lbl_right.set_markup(_("Multiple (%s) selected attachments") % (len(itpaths)))
 		btn_open.show()
 		btn_save.set_label(_("Save All"))
+		update_save_struct_control(btn_save_struct, itpaths)
 		panel_content_image.hide()
 		spanel_content.hide()
 		btn_open2.set_sensitive(True)

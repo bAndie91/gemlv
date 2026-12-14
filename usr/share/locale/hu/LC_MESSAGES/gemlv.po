@@ -539,6 +539,9 @@ msgstr "Csatolmány nevének másolása"
 msgid "Copy attachment names"
 msgstr "Csatolmányok neveinek másolása"
 
+msgid "There is no structure in the selection to keep"
+msgstr "A kijelölésben nincs megőrizendő struktúra"
+
 msgid "Open original file"
 msgstr "Eredeti fájl megnyitása"
 
