@@ -4212,7 +4212,6 @@ def act_addressbook():
 			composer_headers.add_multi('To', new_items)
 
 	def on_edit(addressbrowser, _items):
-		addressbrowser.close()
 		run_async(cliArgs.opener, [gemlv.addressbook.get_singlefile_path()])
 		run_async(cliArgs.opener, [gemlv.addressbook.get_directory_path()])
 
