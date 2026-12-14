@@ -2905,11 +2905,12 @@ def act_save_struct_inner(savedir, iterator):
 		if not mimepart_name:
 			mimepart_name = part_filename_by_iteratorpath(itpath, prefix='multipart', add_extension=False)
 		if part.is_multipart():
-			# The text around the sub-parts, if there is any.
-			if part.preamble or part.epilogue:
-				savefile = os.path.join(savedir, part_filename_by_iteratorpath(itpath, prefix='part', add_extension='txt'))
-				# TODO: should we care about overwriting files here?
-				save_to_file(part, savefile, consider_preamble=True)
+			# The text before and after the sub-parts, each into its own file, if it is not blank.
+			for kind, text in (('preamble', part.preamble), ('epilogue', part.epilogue)):
+				if text.strip():
+					savefile = os.path.join(savedir, '%s-%s.txt' % (kind, '-'.join(map(str, itpath))))
+					# TODO: should we care about overwriting files here?
+					save_to_file(part, savefile, text=text)
 		else:
 			body = part.payload_decoded
 		mysavedir = os.path.join(savedir, mimepart_name)
@@ -2969,7 +2970,8 @@ def act_viewer_attachment_menu_item_activated(mi, func):
 	if not itpaths: raise ValueError
 	func(itpaths)
 
-def save_to_file(eml, filename, ask_overwrite=True, consider_preamble=False):
+def save_to_file(eml, filename, ask_overwrite=True, text=None):
+	"""Save the part. If text is given, save that text instead of the part's content, as a plain text file."""
 	if ask_overwrite:
 		if os.path.lexists(filename):
 			if not question(_("This file already exists:") + ('\n<tt>%s</tt>\n' % (glib.markup_escape_text(os.path.basename(filename)))) + _("Overwrite?"), (None, gtk.STOCK_SAVE)):
@@ -2982,8 +2984,10 @@ def save_to_file(eml, filename, ask_overwrite=True, consider_preamble=False):
 		else:
 			fh = open(filename, 'w')
 			fd = fh.fileno()
-			save_to_filedescriptor(eml, fd, consider_preamble)
-			if eml.content_type.main == 'multipart':
+			save_to_filedescriptor(eml, fd, text)
+			if text is not None:
+				mimetype = MIMETYPE_TEXT
+			elif eml.content_type.main == 'multipart':
 				mimetype = MIMETYPE_EMAIL
 			else:
 				mimetype = eml.content_type
@@ -3018,12 +3022,11 @@ def save_to_file(eml, filename, ask_overwrite=True, consider_preamble=False):
 		display_error(e)
 	return False
 
-def save_to_filedescriptor(eml, fd, consider_preamble=False):
-	if eml.is_multipart():
-		if consider_preamble:
-			s = '\n'.join([eml.preamble or '', eml.epilogue or ''])
-		else:
-			s = eml.as_string()
+def save_to_filedescriptor(eml, fd, text=None):
+	if text is not None:
+		s = text
+	elif eml.is_multipart():
+		s = eml.as_string()
 	else:
 		s = eml.payload_decoded
 	written = os.write(fd, s)
@@ -4724,7 +4727,7 @@ def drag_part_data(wdg, context, dnd_data, intid, time):
 		context.set_data('tmp-dir-path', tmp_dir_path)
 		for dragged_part, filename in dragged_parts:
 			savefile = os.path.join(tmp_dir_path, filename)
-			save_to_file(dragged_part, savefile, ask_overwrite=False, consider_preamble=False)
+			save_to_file(dragged_part, savefile, ask_overwrite=False)
 			uris_text += 'file://%s\r\n' % (urllib2.quote(savefile.encode('utf-8')),)
 		warnx('drag-and-drop uri-list:\n'+uris_text+'---')
 		atom = gtk.gdk.atom_intern(MIMETYPE_URILIST)
