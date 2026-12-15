@@ -25,23 +25,34 @@ def get_paths():
 	os.path.walk(get_directory_path(), file_found, files)
 	return files
 
-class StringWithMetadata(str):
-	def __new__(cls, s, md=None):
+# A source is where addressbook lines are loaded from. It is an opaque string (or None) for the callers,
+# who can only compare sources and give them to get_source_path(). Currently a source is the path of an
+# addressbook file under the addressbook directory, or None for the plain addressbook file.
+
+def get_source_of_path(path):
+	"""Return the source of the addressbook file at path."""
+	if path == get_singlefile_path():
+		return None
+	return os.path.relpath(path, get_directory_path())
+
+def get_source_path(source):
+	"""Return what to give to an opener program to open the source; the reverse of get_source_of_path()."""
+	if source is None:
+		return get_singlefile_path()
+	return os.path.join(get_directory_path(), source)
+
+class AddressbookLine(str):
+	"""An address line as read from the addressbook. Its source is the source it was loaded from."""
+	def __new__(cls, s, source=None):
 		self = str.__new__(cls, s)
-		self._metadata = md
+		self.source = source
 		return self
-	@property
-	def metadata(self):
-		return self._metadata
-	@metadata.setter
-	def metadata(self, x):
-		self._metadata = x
 
 def load(callback, userdata = None, error_handler = None, gettext = str):
 	"""
 	callback is a function.
 	arguments of the callback function:
-	- next line from the address book (string)
+	- next line from the address book (AddressbookLine, which is a string)
 	- userdata object
 	if the callback returns True then the loading process stops.
 	other return values does not stop the loading process.
@@ -53,9 +64,10 @@ def load(callback, userdata = None, error_handler = None, gettext = str):
 	if abook_files:
 		stop = False
 		for abook_path in abook_files:
+			abook_source = get_source_of_path(abook_path)
 			try:
 				for ln in open(abook_path, 'r'):
-					abook_entry = ln.strip()
+					abook_entry = AddressbookLine(ln.strip(), abook_source)
 					cb_resp = callback(abook_entry, userdata)
 					if cb_resp is True:
 						stop = True

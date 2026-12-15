@@ -4054,16 +4054,19 @@ def update_addressbook_highlights(abook_model=None):
 
 class AddressListStore(gtk.ListStore):
 	"""
-	Rows are (address, label markup, order). The order is the rank of the row among the hits of the
-	current search, it is maintained by AddressBrowser, so append() takes only the first two values.
+	Rows are (address, label markup, addressbook source, order). The source is an opaque string, None if
+	unknown or if the address is from the plain addressbook file, see gemlv.addressbook.
+	The order is the rank of the row among the hits of the current search, it is maintained by
+	AddressBrowser, so append() takes the first three values, the last two are optional.
 	"""
-	COL_ADDRESS, COL_LABEL, COL_ORDER = range(3)
+	COL_ADDRESS, COL_LABEL, COL_SOURCE, COL_ORDER = range(4)
 
 	def __init__(self):
-		super(AddressListStore, self).__init__(str, str, int)
+		super(AddressListStore, self).__init__(str, str, str, int)
 
 	def append(self, row):
-		return super(AddressListStore, self).append(list(row) + [0])
+		row = list(row)
+		return super(AddressListStore, self).append(row + [None] * (self.COL_ORDER - len(row)) + [0])
 
 class AddressBrowser(gtk.Window):
 	__gsignals__ = {
@@ -4106,6 +4109,8 @@ class AddressBrowser(gtk.Window):
 		self.treeview.set_headers_visible(False)
 		self.treeview.set_rules_hint(True)
 		self.treeview.insert_column_with_data_func(0, '', gtk.CellRendererText(), self.render_label)
+		self.treeview.get_column(0).set_expand(True)
+		self.treeview.insert_column_with_attributes(1, '', gtk.CellRendererText(), text=AddressListStore.COL_SOURCE)
 		# show only rows which match to the text typed by the user, the best hits first
 		self.listfilter.set_visible_func(self.is_row_visible)
 		self.listsorter.set_sort_column_id(AddressListStore.COL_ORDER, gtk.SORT_ASCENDING)
@@ -4144,7 +4149,7 @@ class AddressBrowser(gtk.Window):
 		self.emit('items-add', self.get_selection())
 
 	def click_edit(self, *_x):
-		self.emit('items-edit', self.get_selection())
+		self.emit('items-edit', self.get_selected_sources())
 
 	def click_reload(self, *_x):
 		self.emit('items-reload')
@@ -4152,6 +4157,10 @@ class AddressBrowser(gtk.Window):
 	def get_address_at_path(self, view_path):
 		"""Return the address of the row at the given path of the (filtered and sorted) treeview."""
 		return self.listsorter[view_path][0]
+
+	def get_selected_sources(self):
+		"""Return the addressbook sources of the selected rows, without repetition."""
+		return uniq([self.listsorter[path][AddressListStore.COL_SOURCE] for path in self.selection.get_selected_rows()[1]])
 
 	def get_search_hit(self, text):
 		"""Return the gemlv.searchrank.score() of the text for the current search, from cache."""
@@ -4250,9 +4259,13 @@ def act_addressbook():
 			composer_headers.remove_multi(name='To', value='')  # remove the empty To field if any
 			composer_headers.add_multi('To', new_items)
 
-	def on_edit(addressbrowser, _items):
-		run_async(cliArgs.opener, [gemlv.addressbook.get_singlefile_path()])
-		run_async(cliArgs.opener, [gemlv.addressbook.get_directory_path()])
+	def on_edit(addressbrowser, sources):
+		# open only the sources of the selected rows, or the whole addressbook if none is selected, all in one opener run
+		if sources:
+			paths = [gemlv.addressbook.get_source_path(source) for source in sources]
+		else:
+			paths = [gemlv.addressbook.get_singlefile_path(), gemlv.addressbook.get_directory_path()]
+		run_async(cliArgs.opener, paths)
 
 	def on_close(addressbrowser):
 		win_comp.remove_data('addressbook-window')
@@ -4262,7 +4275,7 @@ def act_addressbook():
 		addresslist = addressbrowser.addresslist_model
 		addresslist.clear()
 		gemlv.addressbook.load(
-			callback = lambda addr, addresslist: addresslist.append([addr, glib.markup_escape_text(addr)]),
+			callback = lambda addr, addresslist: addresslist.append([addr, glib.markup_escape_text(addr), addr.source]),
 			error_handler = lambda e: display_error(e),
 			userdata = addresslist, gettext = _)
 		update_addressbook_highlights(addresslist)
