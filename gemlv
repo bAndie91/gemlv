@@ -1885,6 +1885,17 @@ class GemlvComposerHeadersContainer(gtk.VBox):
 	def remove_all_empty(self):
 		self.remove_multi('', '')
 
+def search_hit_markup(text, ranges):
+	"""Return the Pango markup of text, highlighting the (start, end) character ranges of a gemlv.searchrank.score() hit."""
+	text_u = gemlv.searchrank.decode(text)
+	markup = ''
+	last_end = 0
+	for start, end in ranges:
+		markup += glib.markup_escape_text(text_u[last_end:start])
+		markup += PMU_AUTOCOMPLETION_MATCH % glib.markup_escape_text(text_u[start:end])
+		last_end = end
+	return markup + glib.markup_escape_text(text_u[last_end:])
+
 class GemlvComposerHeader(gtk.HBox):
 	"""
 	Has to be placed somewhere under a GtkScrolledWindow widget to make
@@ -2005,16 +2016,7 @@ class GemlvComposerHeader(gtk.HBox):
 						hits.append((hit[0], item, suggestion_text, hit[1]))
 				hits.sort(key=lambda hit: hit[0])
 				for order, (_sortkey, item, suggestion_text, highlight_ranges) in enumerate(hits):
-					# Generate markup string highlighting the matched substrings
-					suggestion_text_u = suggestion_text.decode('UTF-8', 'replace')
-					label_markup = ''
-					last_range_end = 0
-					for start, end in highlight_ranges:
-						label_markup += glib.markup_escape_text(suggestion_text_u[last_range_end:start])
-						label_markup += PMU_AUTOCOMPLETION_MATCH % glib.markup_escape_text(suggestion_text_u[start:end])
-						last_range_end = end
-					label_markup += glib.markup_escape_text(suggestion_text_u[last_range_end:])
-					item[column['markup']] = label_markup
+					item[column['markup']] = search_hit_markup(suggestion_text, highlight_ranges)
 					item[column['order']] = order
 
 		return ac_model.get_value(treeiter, column['is_match'])
@@ -4050,6 +4052,19 @@ def update_addressbook_highlights(abook_model=None):
 		except IndexError:
 			pass
 
+class AddressListStore(gtk.ListStore):
+	"""
+	Rows are (address, label markup, order). The order is the rank of the row among the hits of the
+	current search, it is maintained by AddressBrowser, so append() takes only the first two values.
+	"""
+	COL_ADDRESS, COL_LABEL, COL_ORDER = range(3)
+
+	def __init__(self):
+		super(AddressListStore, self).__init__(str, str, int)
+
+	def append(self, row):
+		return super(AddressListStore, self).append(list(row) + [0])
+
 class AddressBrowser(gtk.Window):
 	__gsignals__ = {
 		'items-add': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_BOOLEAN, (gobject.TYPE_PYOBJECT,)),
@@ -4063,9 +4078,13 @@ class AddressBrowser(gtk.Window):
 		box = gtk.VBox(False, 3)
 		entry = gtk.Entry()
 		scroll = gtk.ScrolledWindow()
-		self.mod = gtk.ListStore(str, str)
+		self.mod = AddressListStore()
 		self.listfilter = self.mod.filter_new()
-		self.treeview = gtk.TreeView(self.listfilter)
+		self.listsorter = gtk.TreeModelSort(self.listfilter)
+		self.treeview = gtk.TreeView(self.listsorter)
+		self.search_query = ''
+		self.search_hits = {}  # row text -> gemlv.searchrank.score() of it for the current search query
+		self.order_update_pending = False
 		self.selection = self.treeview.get_selection()
 		box_buttons = gtk.HBox(True, 2)
 		self.b_add = StockButton(stock=gtk.STOCK_ADD)
@@ -4086,13 +4105,15 @@ class AddressBrowser(gtk.Window):
 		scroll.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 		self.treeview.set_headers_visible(False)
 		self.treeview.set_rules_hint(True)
-		self.treeview.insert_column_with_attributes(0, '', gtk.CellRendererText(), markup=1)
-		# show only rows which match to the text typed by the user
-		self.listfilter.set_visible_func(lambda mo, it, entry: mo[it][0] is not None and gemlv.searchrank.score(entry.get_text(), mo[it][0]) is not None, entry)
+		self.treeview.insert_column_with_data_func(0, '', gtk.CellRendererText(), self.render_label)
+		# show only rows which match to the text typed by the user, the best hits first
+		self.listfilter.set_visible_func(self.is_row_visible)
+		self.listsorter.set_sort_column_id(AddressListStore.COL_ORDER, gtk.SORT_ASCENDING)
+		self.mod.connect('row-inserted', self.on_row_inserted)
 		self.b_add.set_sensitive(False)
 
 		entry.set_icon_from_stock(1, gtk.STOCK_FIND)
-		entry.connect('changed', lambda _x: self.listfilter.refilter())
+		entry.connect('changed', self.on_search_changed)
 		self.treeview.connect('button-press-event', self.handle_dblclick)
 		self.connect('delete-event', self.click_close)
 		gui_toolkits.add_key_binding(self, 'Escape', self.click_close)
@@ -4128,18 +4149,68 @@ class AddressBrowser(gtk.Window):
 	def click_reload(self, *_x):
 		self.emit('items-reload')
 
-	def get_address_at_path(self, flt_path):
-		"""Return the address of the row at the given path of the (filtered) treeview."""
-		return self.mod[self.mod.get_iter(self.listfilter.convert_path_to_child_path(flt_path))][0]
+	def get_address_at_path(self, view_path):
+		"""Return the address of the row at the given path of the (filtered and sorted) treeview."""
+		return self.listsorter[view_path][0]
+
+	def get_search_hit(self, text):
+		"""Return the gemlv.searchrank.score() of the text for the current search, from cache."""
+		if text is None:
+			return None
+		if text not in self.search_hits:
+			self.search_hits[text] = gemlv.searchrank.score(self.search_query, text)
+		return self.search_hits[text]
+
+	def is_row_visible(self, model, treeiter, *_x):
+		return self.get_search_hit(model[treeiter][0]) is not None
+
+	def update_search_order(self):
+		"""
+		Set the order column of the rows to their rank by the current search: the best hit first,
+		and the original order among equal hits and with no search. The sorter follows by itself.
+		"""
+		self.order_update_pending = False
+		searching = bool(self.search_query.strip())
+		unranked = (float('inf'),) if searching else ()
+		ranking = []
+		for index, row in enumerate(self.mod):  # not sorted itself, so in the original order
+			hit = self.get_search_hit(row[AddressListStore.COL_ADDRESS]) if searching else None
+			ranking.append((hit[0] if hit else unranked, index, row))
+		ranking.sort(key=lambda item: item[:2])
+		for order, (_rankkey, _index, row) in enumerate(ranking):
+			if row[AddressListStore.COL_ORDER] != order:
+				row[AddressListStore.COL_ORDER] = order
+		return False  # not to repeat, when called as an idle callback
+
+	def on_row_inserted(self, model, treepath, treeiter):
+		# rows are added in batches, so rank them once, when the batch is done and before the next redraw
+		if not self.order_update_pending:
+			self.order_update_pending = True
+			glib.idle_add(self.update_search_order, priority=glib.PRIORITY_HIGH_IDLE)
+
+	def render_label(self, column, cell, model, treeiter, *_x):
+		"""Cell data function: the label of the row with the matched parts of the address highlighted."""
+		text, label = model[treeiter][0], model[treeiter][1]
+		hit = self.get_search_hit(text) if self.search_query.strip() else None
+		if hit and hit[1] and label:
+			# the label is the caller's own markup of the row, containing the escaped address
+			label = label.replace(glib.markup_escape_text(text), search_hit_markup(text, hit[1]), 1)
+		cell.set_property('markup', label)
+
+	def on_search_changed(self, entry):
+		self.search_query = entry.get_text()
+		self.search_hits = {}
+		self.update_search_order()
+		self.listfilter.refilter()
 
 	def get_selection(self):
 		return map(self.get_address_at_path, self.selection.get_selected_rows()[1])
 
 	def handle_dblclick(self, _x, evt):
 		if evt.button == gui_toolkits.MOUSE_BUTTON_LEFT and evt.type == gtk.gdk._2BUTTON_PRESS:
-			flt_pathinfo = self.treeview.get_path_at_pos(int(evt.x), int(evt.y))
-			if flt_pathinfo is not None:
-				self.emit('items-add', [self.get_address_at_path(flt_pathinfo[0])])
+			pathinfo = self.treeview.get_path_at_pos(int(evt.x), int(evt.y))
+			if pathinfo is not None:
+				self.emit('items-add', [self.get_address_at_path(pathinfo[0])])
 			return True
 
 	@property

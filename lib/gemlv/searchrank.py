@@ -13,7 +13,8 @@ above any hit of a worse tier, wherever it is in the line:
 	3. the characters of the word are found in order, with limited gaps (jsmith -> John Smith)
 	4. a word of the line is similar to the word, up to a typo (garsia -> Garcia)
 
-Within a tier, the further left the match is, the better.
+Within a tier, the further left the match is, the better. Equally good hits are
+ordered alphabetically (ignoring case and accents).
 Case and accents are ignored. Subsequence and typo matching is not tried for
 very short words, so a short query like "ab" does not match everything.
 
@@ -161,7 +162,7 @@ def score(query, text):
 		tiers += hit[0]
 		costs += hit[1]
 		ranges.extend(hit[2])
-	return ((tiers, costs, len(folded)), merge_ranges(ranges))
+	return ((tiers, costs, folded), merge_ranges(ranges))
 
 
 def merge_ranges(ranges):
