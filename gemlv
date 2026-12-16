@@ -286,7 +286,10 @@ def save_prop_later(propname, getvalue, sec=1.5):
 	timer2_once(sec, lambda: Props.__setitem__(propname, getvalue()), iden='save-prop:' + propname)
 
 def timer2_flush():
-	for iden in Timers2.keys():
+	# Running a timer may schedule further ones (eg. a delayed property save schedules the file write),
+	# so go on until none is left.
+	while Timers2:
+		iden = Timers2.keys()[0]
 		glib.source_remove(Timers2[iden]['handle'])
 		timer2_call(iden, Timers2[iden]['func'], Timers2[iden]['args'])
 
