@@ -583,6 +583,13 @@ def g_filename_to_uri(filename):
 	return 'file://' + urllib2.quote(os.path.abspath(filename))
 
 def avatar_loader_callback(stage, result=None):
+	# This is called from the avatar loader thread, but GTK widgets must be touched from the main loop only.
+	# Changing them from here races with the main thread, eg. while the user drags a splitter
+	# (GtkPaned holds a pointer grab then, so a hang or a crash takes the whole pointer with it).
+	# Idle callbacks of equal priority run in the order they were added, so the stages stay in order.
+	glib.idle_add(avatar_loader_callback_mainloop, stage, result, priority=glib.PRIORITY_DEFAULT_IDLE)
+
+def avatar_loader_callback_mainloop(stage, result):
 	if stage == 'init':
 		panel_view_avatar.show_all()
 		avatar_image.hide()
@@ -595,6 +602,7 @@ def avatar_loader_callback(stage, result=None):
 		avatar_loading_indicator.hide()
 	elif stage == 'finish':
 		avatar_loading_indicator.hide()
+	return False  # for glib.idle_add not to repeat
 
 def load_file(filename):
 	global TheEmail
