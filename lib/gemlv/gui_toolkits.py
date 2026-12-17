@@ -140,8 +140,71 @@ class StockToolButton(gtk.ToolButton):
 		lbl = self.__get_children()[1]
 		lbl.set_markup(markup)
 
+class ButtonEventHandler(object):
+	"""
+	Event handlers of the toolbar buttons, see BaseActionToolItem. One instance serves them all.
+	
+	The action runs on click, or on Enter or Space on the focused button.
+	The alternative action runs on right click and on Shift+left click.
+	An alternative click goes through the very same steps as a left click, so it looks the same: the button is sunken
+	while the mouse button is held down (and not while the pointer is off the button), and on release over
+	the button it is "clicked", which is then taken for an alternative click.
+	"""
+	def __init__(self):
+		self._alt_releasing = None
+	
+	def on_clicked(self, tool_button, action, alt_action):
+		"""Handler of the "clicked" signal. Press events alone can not cover this: Enter or Space do not send any,
+		and a left press acts too early to be cancelled by moving the pointer off the button."""
+		alt_click = self._alt_releasing is tool_button
+		self._alt_releasing = None
+		self._act_button(alt_action if alt_click else action)
+		return False
+	
+	def on_button_press(self, button, event, tool_button):
+		"""Handler of the "button-press-event" signal of the GtkButton of the tool button."""
+		if event.type == gtk.gdk.BUTTON_PRESS and self._is_alt_click(event):
+			button.set_data('alt-click', event.button)
+			button.pressed()
+			# Swallow the press, so what a left press would do on top of that does not happen
+			# (the button grabs the focus, and the same "pressed" state is entered twice).
+			return True
+		button.set_data('alt-click', None)
+		return False
+	
+	def on_button_release(self, button, event, tool_button):
+		"""Handler of the "button-release-event" signal of the GtkButton of the tool button."""
+		if button.get_data('alt-click') != event.button:
+			return False
+		button.set_data('alt-click', None)
+		self._alt_releasing = tool_button
+		try:
+			button.released()  # emits "clicked" if the pointer is still over the button, and restores the look of the button
+		finally:
+			self._alt_releasing = None
+		return True
+	
+	@staticmethod
+	def _is_alt_click(event):
+		return event.button == MOUSE_BUTTON_RIGHT or (event.button == MOUSE_BUTTON_LEFT and event.state & gtk.gdk.SHIFT_MASK)
+	
+	@staticmethod
+	def _act_button(action):
+		"""Run the action of a button: a callable, or a tuple of a callable and its arguments."""
+		if type(action) != type(()):
+			action = (action,)
+		if action[0] is not None:
+			action[0](*action[1:])
+
+button_event_handler = ButtonEventHandler()
+
 class BaseActionToolItem(object):
-	def __init__(self, actions, label, iconname, tooltip):
+	"""
+	action: what a click on the button does.
+	alt_action: what a right click (or shift+left click) on the button does.
+	Both are either a callable, or a tuple of a callable and its arguments.
+	"""
+	def __init__(self, action, alt_action, label, iconname, tooltip):
 		self.set_data('stock', iconname)
 		iconlabel = None
 		stock = gtk.stock_lookup(iconname)
@@ -152,28 +215,95 @@ class BaseActionToolItem(object):
 		self.set_label(label)
 		self.set_tooltip_text(tooltip)
 		
-		act_left_click, act_right_click = actions[:]
-		if act_left_click is not None:
-			connect_loopless_signal(self, 'clicked', *act_left_click)
-		if act_right_click is not None:
-			connect_loopless_signal(self.child, 'button-press-event', *act_right_click)
+		if action is not None or alt_action is not None:
+			connect_loopless_signal(self, 'clicked', button_event_handler.on_clicked, action, alt_action)
+		if alt_action is not None:
+			button = self.child
+			if not isinstance(button, gtk.Button):
+				button = button.get_children()[0]  # a MenuToolButton has a box of its button and its arrow button
+			connect_loopless_signal(button, 'button-press-event', button_event_handler.on_button_press, self)
+			connect_loopless_signal(button, 'button-release-event', button_event_handler.on_button_release, self)
 
 class ActionStockToolButton(BaseActionToolItem, StockToolButton):
-	def __init__(self, actions=(None, None), label=None, iconname=None, tooltip=None):
+	def __init__(self, action=None, alt_action=None, label=None, iconname=None, tooltip=None):
 		StockToolButton.__init__(self, stock=iconname)
-		BaseActionToolItem.__init__(self, actions, label, iconname, tooltip)
+		BaseActionToolItem.__init__(self, action, alt_action, label, iconname, tooltip)
 
 class ActionStockToggleToolButton(BaseActionToolItem, StockToggleToolButton):
-	def __init__(self, actions=(None, None, None), label=None, iconname=None, tooltip=None):
+	"""
+	toggle_action: handler of the "toggled" signal, called with the button (and the arguments if given):
+	either a callable, or a tuple of a callable and its arguments.
+	"""
+	def __init__(self, action=None, alt_action=None, toggle_action=None, label=None, iconname=None, tooltip=None):
 		StockToggleToolButton.__init__(self, stock=iconname)
-		BaseActionToolItem.__init__(self, actions[0:2], label, iconname, tooltip)
-		if actions[2] is not None:
-			connect_loopless_signal(self, 'toggled', *actions[2])
+		BaseActionToolItem.__init__(self, action, alt_action, label, iconname, tooltip)
+		if toggle_action is not None:
+			if type(toggle_action) != type(()):
+				toggle_action = (toggle_action,)
+			connect_loopless_signal(self, 'toggled', *toggle_action)
 
 class ActionMenuToolButton(BaseActionToolItem, gtk.MenuToolButton):
-	def __init__(self, actions=(None, None), label=None, iconname=None, tooltip=None):
+	def __init__(self, action=None, alt_action=None, label=None, iconname=None, tooltip=None):
 		gtk.MenuToolButton.__init__(self, iconname)
-		BaseActionToolItem.__init__(self, actions, label, iconname, tooltip)
+		BaseActionToolItem.__init__(self, action, alt_action, label, iconname, tooltip)
+
+class TextViewToolButtonWrapModes(ActionStockToolButton):
+	"""
+	Toolbar button to cycle the wrap mode of a TextView: a click selects the next, a right click the previous wrap mode.
+	The wrap mode itself is the TextView's, whoever changes it.
+	Its tooltip is up to the user of the button, see the tooltip property.
+	Signal "mode-changed" (new wrap mode): the wrap mode of the TextView has changed.
+	"""
+	__gsignals__ = {
+		'mode-changed': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_NONE, (gobject.TYPE_PYOBJECT,)),
+	}
+	WRAP_MODES = (gtk.WRAP_WORD, gtk.WRAP_WORD_CHAR, gtk.WRAP_NONE)
+	
+	def __init__(self, textview):
+		ActionStockToolButton.__init__(self, action=self.set_next_wrap_mode, alt_action=self.set_prev_wrap_mode, iconname=gtk.STOCK_JUSTIFY_LEFT)
+		self.textview = textview
+		textview.connect('notify::wrap-mode', self._on_textview_wrap_mode_changed)
+	
+	def _on_textview_wrap_mode_changed(self, textview, pspec):
+		self.emit('mode-changed', textview.get_wrap_mode())
+	
+	def get_wrap_mode(self):
+		return self.textview.get_wrap_mode()
+	
+	def get_wrap_modes(self):
+		"""The wrap modes the button cycles through, in order."""
+		return list(self.WRAP_MODES)
+	
+	def set_wrap_mode(self, mode):
+		self.textview.set_wrap_mode(mode)
+	
+	def get_next_wrap_mode(self):
+		"""The wrap mode a click sets."""
+		return self._neighbour_wrap_mode(+1)
+	
+	def get_prev_wrap_mode(self):
+		"""The wrap mode a right click sets."""
+		return self._neighbour_wrap_mode(-1)
+	
+	def set_next_wrap_mode(self):
+		self.set_wrap_mode(self.get_next_wrap_mode())
+	
+	def set_prev_wrap_mode(self):
+		self.set_wrap_mode(self.get_prev_wrap_mode())
+	
+	def _neighbour_wrap_mode(self, direction):
+		modes = self.get_wrap_modes()
+		cur = self.get_wrap_mode()
+		return modes[((modes.index(cur) + direction) % len(modes)) if cur in modes else 0]
+	
+	@property
+	def tooltip(self):
+		"""The tooltip, as Pango markup."""
+		return self.child.get_tooltip_markup()
+	
+	@tooltip.setter
+	def tooltip(self, markup):
+		self.set_tooltip_markup(markup)
 
 class Menu(gtk.Menu):
 	def remove_all_menuitems(self):
@@ -464,10 +594,12 @@ class TextView(gtk.TextView):
 		'font-changed': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_BOOLEAN, (gobject.TYPE_PYOBJECT, gobject.TYPE_PYOBJECT,)),
 	}
 	
-	def cycle_wrap_mode(self, direction=+1, modes=[gtk.WRAP_WORD, gtk.WRAP_WORD_CHAR, gtk.WRAP_NONE]):
-		cur = self.get_wrap_mode()
-		newidx = ((modes.index(cur) + direction) % len(modes)) if cur in modes else 0
-		self.set_wrap_mode(modes[newidx])
+	@property
+	def wrap_modes_button(self):
+		"""Toolbar button to cycle the wrap mode of this TextView. It is created on first use, the same one each time."""
+		if getattr(self, '_wrap_modes_button', None) is None:
+			self._wrap_modes_button = TextViewToolButtonWrapModes(self)
+		return self._wrap_modes_button
 	
 	@property
 	def font(self):

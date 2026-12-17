@@ -1543,26 +1543,6 @@ def act_close_edit():
 		composer_text_buffer.delete_namedrange('quoted_message')
 		return True
 
-def act_button(func):
-	if type(func) != type(()):
-		func = (func,)
-	if func[0] is not None:
-		func[0](*func[1:])
-
-def on_click_button(btn, func):
-	act_button(func)
-	return False
-
-def on_press_button(btn, evt, func):
-	if evt.type == gtk.gdk.BUTTON_PRESS:
-		if evt.button == gui_toolkits.MOUSE_BUTTON_RIGHT or (evt.button == gui_toolkits.MOUSE_BUTTON_LEFT and evt.state & gtk.gdk.SHIFT_MASK):
-			act_button(func)
-			# Swallow the press. Otherwise the button is pressed down as usual and emits "clicked" on release,
-			# which runs the plain click action right after this one, so they undo each other
-			# (eg. the wrap mode cycles one step back, then one step forth).
-			return True
-	return False
-
 def pass_right_click(widget, event, func, *user_params):
 	if event.type == gtk.gdk.BUTTON_PRESS:
 		if event.button == gui_toolkits.MOUSE_BUTTON_RIGHT or (event.button == gui_toolkits.MOUSE_BUTTON_LEFT and event.state & gtk.gdk.SHIFT_MASK):
@@ -3074,6 +3054,43 @@ def act_font_switch(tview):
 	else:
 		Props[propkey+'-slot'] = 'primary'
 		tview.font = Props[propkey+'-primary'] or 'sans 12'
+
+def get_wrap_mode_label(mode):
+	gettext_context = 'wrap mode'
+	return {
+		gtk.WRAP_WORD: _("soft", gettext_context),
+		gtk.WRAP_WORD_CHAR: _("hard", gettext_context),
+		gtk.WRAP_NONE: _("none", gettext_context),
+	}.get(mode)
+
+def update_wrap_modes_tooltip(button, mode=None):
+	"""
+	Tell in the tooltip of a TextViewToolButtonWrapModes the current wrap mode, and what its left and right click do:
+	list the wrap modes in the order they are selected by clicks, and highlight the one the click sets.
+	"""
+	modes = button.get_wrap_modes()
+	def listing(modes_in_order, current, highlighted):
+		labels = []
+		for wrap_mode in modes_in_order:
+			label = glib.markup_escape_text(get_wrap_mode_label(wrap_mode))
+			tmpl = '%s'
+			if wrap_mode == highlighted: tmpl = PMU_WRAPMODE
+			if wrap_mode == current: tmpl = PMU_CURRENT_WRAPMODE
+			labels.append(tmpl % label)
+		return ' → '.join(labels) + ' ' + glib.markup_escape_text(_("Wrap"))
+	lines = []
+	lines.append(listing(modes, button.get_wrap_mode(), button.get_next_wrap_mode()))
+	lines.append(glib.markup_escape_text(_("Right click:")) + ' ' + listing(reversed(modes), button.get_wrap_mode(), button.get_prev_wrap_mode()))
+	current = get_wrap_mode_label(button.get_wrap_mode())
+	if current is not None:
+		lines.append(glib.markup_escape_text(_("(Current wrap mode: %s)")) % (PMU_CURRENT_WRAPMODE % glib.markup_escape_text(current)))
+	button.tooltip = '\n'.join(lines)
+
+def setup_wrap_modes_button(textview):
+	button = textview.wrap_modes_button
+	button.set_label(_("Wrap"))
+	button.connect('mode-changed', update_wrap_modes_tooltip)
+	update_wrap_modes_tooltip(button)
 
 def on_textview_font_changed(tview, oldfont, newfont):
 	propkey = tview.get_data('font-property-key')
@@ -5077,10 +5094,21 @@ def on_context_menu_on_avatar(event):
 PROGNAME = 'gemlv'
 VERSION = '0.6'
 USERAGENT = PROGNAME + '/' + VERSION
+
 locale.setlocale(locale.LC_ALL, '')
 gettext.textdomain(PROGNAME)
 if 'TEXTDOMAINDIR' in os.environ: gettext.bindtextdomain(PROGNAME, os.path.abspath(os.environ['TEXTDOMAINDIR']))
-_ = gettext.gettext
+def _(msgid, msgctxt = None):
+	if msgctxt is not None:
+		gettext_key = msgctxt + chr(4) + msgid
+	else:
+		gettext_key = msgid
+	msg = gettext.gettext(gettext_key)
+	if msg == gettext_key:
+		return gettext.gettext(msgid)
+	else:
+		return msg
+
 setproctitle.setproctitle(PROGNAME)
 MSG_NO_ADDRESS_FOR_DNT = "Set a From or Reply-To address to have Disposition Notification."
 Importances = ('low','normal','high')
@@ -5444,6 +5472,7 @@ panel_content_image.connect('size-allocate', on_allocate_panel_content_image)
 panel_content.set_editable(False)
 panel_content.set_wrap_mode(getattr(gtk, 'WRAP_'+((Props['ui/view/body/wrapmode'] or 'WORD').upper().replace('-', '_'))))
 panel_content.connect('notify::wrap-mode', lambda tv, wrapmode: save_prop_later('ui/view/body/wrapmode', lambda: tv.get_wrap_mode().value_nick))
+setup_wrap_modes_button(panel_content)
 panel_content.connect('scroll-event', on_scroll_on_button_font, panel_content, gtk.gdk.CONTROL_MASK)
 panel_content.set_data('font-property-key', 'ui/view/font')
 panel_content.connect('font-changed', on_textview_font_changed)
@@ -5454,31 +5483,31 @@ tb_controls.set_style(gtk.TOOLBAR_ICONS)
 
 toolbar.append_items([
 	ActionStockToolButton(label=_("Compose"), iconname=gtk.STOCK_EDIT,
-		actions=((on_click_button, act_compose), None)),
+		action=act_compose),
 	GlobalNamedObject(ActionStockToolButton(label=_("Send MDN"), iconname='mail-reply-sender', tooltip=_("Send a Message Disposition Notification"),
-		actions=((on_click_button, act_dispos_notif), None)),
+		action=act_dispos_notif),
 		'menubutton_mdn'),
 	ActionStockToolButton(label=_("Reply"), iconname='mail-reply-sender', tooltip=_("Reply")+'\n'+_("Right click:")+' '+_("Send a Message Disposition Notification"),
-		actions=((on_click_button, (act_reply, COMPOSE_REPLY)), (on_press_button, act_dispos_notif))),
+		action=(act_reply, COMPOSE_REPLY), alt_action=act_dispos_notif),
 	ActionStockToolButton(label=_("Reply to All"), iconname='mail-reply-all',
-		actions=((on_click_button, (act_reply, COMPOSE_REPLY_ALL)), None)),
+		action=(act_reply, COMPOSE_REPLY_ALL)),
 	GlobalNamedObject(ActionStockToolButton(label=_("Reply to List"), iconname='mail-reply-all',
-		actions=((on_click_button, (act_reply, COMPOSE_REPLY_LIST)), None)),
+		action=(act_reply, COMPOSE_REPLY_LIST)),
 		'menubutton_replytolist'),
 	ActionStockToolButton(label=_("Forward"), iconname='mail-forward', tooltip=_("Forward envelope")+'\n'+_("Right click:")+' '+_("Forward letter"),
-		actions=((on_click_button, (act_reply, COMPOSE_FORWARD_MSG)), (on_press_button, (act_reply, COMPOSE_FORWARD_BODY)))),
+		action=(act_reply, COMPOSE_FORWARD_MSG), alt_action=(act_reply, COMPOSE_FORWARD_BODY)),
 	SeparatorToolItem(),
 	GlobalNamedObject(ActionStockToolButton(label=_("Unsubscribe"), iconname='stop',
-		actions=((on_click_button, act_unsubscribe), None)),
+		action=act_unsubscribe),
 		'menubutton_unsubscribe'),
 	GlobalNamedObject(ActionStockToolButton(label=_("Report Spam"), iconname='mail-mark-junk',
-		actions=((on_click_button, (act_report_spam, True)), None)),
+		action=(act_report_spam, True)),
 		'menubutton_spam'),
 	GlobalNamedObject(ActionStockToolButton(label=_("Report Ham"), iconname='mail-mark-notjunk',
-		actions=((on_click_button, (act_report_spam, False)), None)),
+		action=(act_report_spam, False)),
 		'menubutton_ham'),
 	SpacerToolItem(),
-	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_CLOSE, actions=((on_click_button, act_quit), None)),
+	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_CLOSE, action=act_quit),
 		'menubutton_quit'),
 ])
 
@@ -5512,18 +5541,17 @@ tb_controls.append_items([
 	GlobalNamedObject(StockToolIcon(iconname='mail-forward', tooltiptext=_("Forwarded")), 'stck_fwd'),
 	GlobalNamedObject(StockToolIcon(iconname='mail-mark-read', tooltiptext=_("MDN is sent")), 'stck_mdn'),
 	GlobalNamedObject(StockToolIcon(iconname='mail-mark-junk', tooltiptext=_("Spam")), 'stck_spam'),
-	GlobalNamedObject(ActionStockToolButton(iconname='mail-signed-verified', tooltip=_("Valid signature"), actions=((on_click_button, show_signature_info), None)), 'stck_sign_good'),
-	GlobalNamedObject(ActionStockToolButton(iconname='dialog-warning', tooltip=_("Invalid signature"), actions=((on_click_button, show_signature_info), None)), 'stck_sign_bad'),
+	GlobalNamedObject(ActionStockToolButton(iconname='mail-signed-verified', tooltip=_("Valid signature"), action=show_signature_info), 'stck_sign_good'),
+	GlobalNamedObject(ActionStockToolButton(iconname='dialog-warning', tooltip=_("Invalid signature"), action=show_signature_info), 'stck_sign_bad'),
 	GlobalNamedObject(LabelsToolItem(), 'footer_message_label'),
-	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_OPEN, actions=((on_click_button, act_open), None)), 'btn_open2'),
+	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_OPEN, action=act_open), 'btn_open2'),
 	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_SAVE, tooltip=_("Save")+'\n'+_("Right click:")+' '+_("Save with keeping structure"),
-		actions=((on_click_button, act_save), (on_press_button, act_save_struct))), 'btn_save2'),
+		action=act_save, alt_action=act_save_struct), 'btn_save2'),
 	SeparatorToolItem(),
-	GlobalNamedObject(ActionMenuToolButton(iconname=gtk.STOCK_ZOOM_FIT, label=_("Unfilter"), tooltip=_("Filter / Unfilter"), actions=((on_click_button, act_view_source), None)), 'menubutton_filters'),
-	ActionStockToolButton(iconname=gtk.STOCK_JUSTIFY_LEFT, label=_("Wrap"), tooltip=_("Soft / Hard / No Wrap")+'\n'+_("Right click:")+' '+_("No / Soft / Hard Wrap"),
-		actions=((on_click_button, (panel_content.cycle_wrap_mode, +1)), (on_press_button, (panel_content.cycle_wrap_mode, -1)))),
+	GlobalNamedObject(ActionMenuToolButton(iconname=gtk.STOCK_ZOOM_FIT, label=_("Unfilter"), tooltip=_("Filter / Unfilter"), action=act_view_source), 'menubutton_filters'),
+	panel_content.wrap_modes_button,
 	configured_object(ActionStockToolButton(iconname=gtk.STOCK_SELECT_FONT, tooltip=_("Change Font")+'\n'+_("Right click:")+' '+_("monospace")+'\n'+_("Scroll: zoom +/-"),
-		actions=((on_click_button, (act_font, panel_content)), (on_press_button, (act_font_switch, panel_content)))), [
+		action=(act_font, panel_content), alt_action=(act_font_switch, panel_content)), [
 			('connect', ('scroll-event', on_scroll_on_button_font, panel_content, None)),
 		]),
 ])
@@ -5615,6 +5643,7 @@ entry_subject.connect('changed', on_edit_subject)
 spanel_edit_message.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 panel_edit_message.set_wrap_mode(getattr(gtk, 'WRAP_'+((Props['ui/composer/body/wrapmode'] or 'WORD').upper().replace('-', '_'))))
 panel_edit_message.connect('notify::wrap-mode', lambda tv, wrapmode: save_prop_later('ui/composer/body/wrapmode', lambda: tv.get_wrap_mode().value_nick))
+setup_wrap_modes_button(panel_edit_message)
 composer_text_buffer.connect('modified-changed', on_edit_message)
 composer_text_buffer.connect('changed', on_change_message)
 composer_text_buffer.add_pattern_format(r'^>.*', foreground='grey')
@@ -5669,15 +5698,15 @@ menu_composer_attachments.show_all()
 
 tb_compose.append_items([
 	GlobalNamedObject(ActionStockToolButton(iconname='mail-send', label=_("Send"), tooltip=_("Send")+'\n'+_("Right click:")+' '+_("Save As in ready-to-send format"),
-		actions=((on_click_button, act_send), (on_press_button, act_send_to_file))), 'menubutton_send'),
+		action=act_send, alt_action=act_send_to_file), 'menubutton_send'),
 	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_SAVE, tooltip=_("Save")+'\n'+_("Right click:")+' '+_("Save As..."),
-		actions=((on_click_button, act_save_edit), (on_press_button, (act_save_edit, True)))), 'menubutton_save_draft'),
+		action=act_save_edit, alt_action=(act_save_edit, True)), 'menubutton_save_draft'),
 	ActionStockToolButton(iconname='x-office-address-book', label=_("Addressbook"),
-		actions=((on_click_button, act_addressbook), None)),
+		action=act_addressbook),
 	ActionStockToolButton(iconname='mail-attachment', label=_("Attach Files"),
-		actions=((on_click_button, act_attach), None)),
+		action=act_attach),
 	SpacerToolItem(),
-	ActionStockToolButton(iconname=gtk.STOCK_CLOSE, actions=((on_click_button, act_close_edit), None)),
+	ActionStockToolButton(iconname=gtk.STOCK_CLOSE, action=act_close_edit),
 ])
 
 # Add columns to Composer's Attachments panel
@@ -5696,19 +5725,18 @@ tb_comp_controls.append_items([
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='dialog-password', tooltip=_("Encrypt")), 'toggle_encrypt'),
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='mail-signed', tooltip=_("Crypto-Sign")), 'toggle_sign'),
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='mail-mark-read', tooltip=_("Ask Disposition Notification"),
-		actions=((on_click_button, act_req_dispos_notif), None, (on_toggled,))), 'toggle_rqdn'),
+		action=act_req_dispos_notif, toggle_action=on_toggled), 'toggle_rqdn'),
 	SeparatorToolItem(),
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='emblem-generic', label=_("Low importance"),
-		actions=((on_click_button, act_importance), None, (on_toggled,))), 'toggle_unimportant'),
+		action=act_importance, toggle_action=on_toggled), 'toggle_unimportant'),
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='emblem-important', label=_("Important"),
-		actions=((on_click_button, act_importance), None, (on_toggled,))), 'toggle_important'),
+		action=act_importance, toggle_action=on_toggled), 'toggle_important'),
 	SeparatorToolItem(),
 	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_EDIT, tooltip=_("Edit with External Program"),
-		actions=((on_click_button, act_edit_external), None)), 'menubutton_edit_external'),
-	ActionStockToolButton(iconname=gtk.STOCK_JUSTIFY_LEFT, label=_("Wrap"), tooltip=_("Soft / Hard / No Wrap")+'\n'+_("Right click:")+' '+_("No / Soft / Hard Wrap"),
-		actions=((on_click_button, (panel_edit_message.cycle_wrap_mode, +1)), (on_press_button, (panel_edit_message.cycle_wrap_mode, -1)))),
+		action=act_edit_external), 'menubutton_edit_external'),
+	panel_edit_message.wrap_modes_button,
 	configured_object(ActionStockToolButton(iconname=gtk.STOCK_SELECT_FONT, tooltip=_("Change Font")+'\n'+_("Right click:")+' '+_("monospace")+'\n'+_("Scroll: zoom +/-"),
-		actions=((on_click_button, (act_font, panel_edit_message)), (on_press_button, (act_font_switch, panel_edit_message)))), [
+		action=(act_font, panel_edit_message), alt_action=(act_font_switch, panel_edit_message)), [
 			('connect', ('scroll-event', on_scroll_on_button_font, panel_edit_message, None)),
 		]),
 ])
