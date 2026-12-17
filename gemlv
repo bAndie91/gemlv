@@ -2456,6 +2456,8 @@ def open_composer(reason):
 			act_close_edit()
 			if win_comp.get_visible():
 				return False
+	
+	win_comp.set_data('reason', reason)
 
 	global NewEmail
 	NewEmail = make_new_blank_email()
