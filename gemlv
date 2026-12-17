@@ -3055,6 +3055,43 @@ def act_font_switch(tview):
 		Props[propkey+'-slot'] = 'primary'
 		tview.font = Props[propkey+'-primary'] or 'sans 12'
 
+def get_wrap_mode_label(mode):
+	gettext_context = 'wrap mode'
+	return {
+		gtk.WRAP_WORD: _("soft", gettext_context),
+		gtk.WRAP_WORD_CHAR: _("hard", gettext_context),
+		gtk.WRAP_NONE: _("none", gettext_context),
+	}.get(mode)
+
+def update_wrap_modes_tooltip(button, mode=None):
+	"""
+	Tell in the tooltip of a TextViewToolButtonWrapModes the current wrap mode, and what its left and right click do:
+	list the wrap modes in the order they are selected by clicks, and highlight the one the click sets.
+	"""
+	modes = button.get_wrap_modes()
+	def listing(modes_in_order, current, highlighted):
+		labels = []
+		for wrap_mode in modes_in_order:
+			label = glib.markup_escape_text(get_wrap_mode_label(wrap_mode))
+			tmpl = '%s'
+			if wrap_mode == highlighted: tmpl = PMU_WRAPMODE
+			if wrap_mode == current: tmpl = PMU_CURRENT_WRAPMODE
+			labels.append(tmpl % label)
+		return ' → '.join(labels) + ' ' + glib.markup_escape_text(_("Wrap"))
+	lines = []
+	lines.append(listing(modes, button.get_wrap_mode(), button.get_next_wrap_mode()))
+	lines.append(glib.markup_escape_text(_("Right click:")) + ' ' + listing(reversed(modes), button.get_wrap_mode(), button.get_prev_wrap_mode()))
+	current = get_wrap_mode_label(button.get_wrap_mode())
+	if current is not None:
+		lines.append(glib.markup_escape_text(_("(Current wrap mode: %s)")) % (PMU_CURRENT_WRAPMODE % glib.markup_escape_text(current)))
+	button.tooltip = '\n'.join(lines)
+
+def setup_wrap_modes_button(textview):
+	button = textview.wrap_modes_button
+	button.set_label(_("Wrap"))
+	button.connect('mode-changed', update_wrap_modes_tooltip)
+	update_wrap_modes_tooltip(button)
+
 def on_textview_font_changed(tview, oldfont, newfont):
 	propkey = tview.get_data('font-property-key')
 	cur_slot = Props[propkey+'-slot'] or 'primary'
@@ -5057,10 +5094,21 @@ def on_context_menu_on_avatar(event):
 PROGNAME = 'gemlv'
 VERSION = '0.6'
 USERAGENT = PROGNAME + '/' + VERSION
+
 locale.setlocale(locale.LC_ALL, '')
 gettext.textdomain(PROGNAME)
 if 'TEXTDOMAINDIR' in os.environ: gettext.bindtextdomain(PROGNAME, os.path.abspath(os.environ['TEXTDOMAINDIR']))
-_ = gettext.gettext
+def _(msgid, msgctxt = None):
+	if msgctxt is not None:
+		gettext_key = msgctxt + chr(4) + msgid
+	else:
+		gettext_key = msgid
+	msg = gettext.gettext(gettext_key)
+	if msg == gettext_key:
+		return gettext.gettext(msgid)
+	else:
+		return msg
+
 setproctitle.setproctitle(PROGNAME)
 MSG_NO_ADDRESS_FOR_DNT = "Set a From or Reply-To address to have Disposition Notification."
 Importances = ('low','normal','high')
@@ -5421,6 +5469,7 @@ panel_content_image.connect('size-allocate', on_allocate_panel_content_image)
 panel_content.set_editable(False)
 panel_content.set_wrap_mode(getattr(gtk, 'WRAP_'+((Props['ui/view/body/wrapmode'] or 'WORD').upper().replace('-', '_'))))
 panel_content.connect('notify::wrap-mode', lambda tv, wrapmode: save_prop_later('ui/view/body/wrapmode', lambda: tv.get_wrap_mode().value_nick))
+setup_wrap_modes_button(panel_content)
 panel_content.connect('scroll-event', on_scroll_on_button_font, panel_content, gtk.gdk.CONTROL_MASK)
 panel_content.set_data('font-property-key', 'ui/view/font')
 panel_content.connect('font-changed', on_textview_font_changed)
@@ -5497,8 +5546,7 @@ tb_controls.append_items([
 		action=act_save, alt_action=act_save_struct), 'btn_save2'),
 	SeparatorToolItem(),
 	GlobalNamedObject(ActionMenuToolButton(iconname=gtk.STOCK_ZOOM_FIT, label=_("Unfilter"), tooltip=_("Filter / Unfilter"), action=act_view_source), 'menubutton_filters'),
-	ActionStockToolButton(iconname=gtk.STOCK_JUSTIFY_LEFT, label=_("Wrap"), tooltip=_("Soft / Hard / No Wrap")+'\n'+_("Right click:")+' '+_("No / Soft / Hard Wrap"),
-		action=(panel_content.cycle_wrap_mode, +1), alt_action=(panel_content.cycle_wrap_mode, -1)),
+	panel_content.wrap_modes_button,
 	configured_object(ActionStockToolButton(iconname=gtk.STOCK_SELECT_FONT, tooltip=_("Change Font")+'\n'+_("Right click:")+' '+_("monospace")+'\n'+_("Scroll: zoom +/-"),
 		action=(act_font, panel_content), alt_action=(act_font_switch, panel_content)), [
 			('connect', ('scroll-event', on_scroll_on_button_font, panel_content, None)),
@@ -5592,6 +5640,7 @@ entry_subject.connect('changed', on_edit_subject)
 spanel_edit_message.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 panel_edit_message.set_wrap_mode(getattr(gtk, 'WRAP_'+((Props['ui/composer/body/wrapmode'] or 'WORD').upper().replace('-', '_'))))
 panel_edit_message.connect('notify::wrap-mode', lambda tv, wrapmode: save_prop_later('ui/composer/body/wrapmode', lambda: tv.get_wrap_mode().value_nick))
+setup_wrap_modes_button(panel_edit_message)
 composer_text_buffer.connect('modified-changed', on_edit_message)
 composer_text_buffer.connect('changed', on_change_message)
 composer_text_buffer.add_pattern_format(r'^>.*', foreground='grey')
@@ -5682,8 +5731,7 @@ tb_comp_controls.append_items([
 	SeparatorToolItem(),
 	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_EDIT, tooltip=_("Edit with External Program"),
 		action=act_edit_external), 'menubutton_edit_external'),
-	ActionStockToolButton(iconname=gtk.STOCK_JUSTIFY_LEFT, label=_("Wrap"), tooltip=_("Soft / Hard / No Wrap")+'\n'+_("Right click:")+' '+_("No / Soft / Hard Wrap"),
-		action=(panel_edit_message.cycle_wrap_mode, +1), alt_action=(panel_edit_message.cycle_wrap_mode, -1)),
+	panel_edit_message.wrap_modes_button,
 	configured_object(ActionStockToolButton(iconname=gtk.STOCK_SELECT_FONT, tooltip=_("Change Font")+'\n'+_("Right click:")+' '+_("monospace")+'\n'+_("Scroll: zoom +/-"),
 		action=(act_font, panel_edit_message), alt_action=(act_font_switch, panel_edit_message)), [
 			('connect', ('scroll-event', on_scroll_on_button_font, panel_edit_message, None)),

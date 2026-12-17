@@ -247,6 +247,64 @@ class ActionMenuToolButton(BaseActionToolItem, gtk.MenuToolButton):
 		gtk.MenuToolButton.__init__(self, iconname)
 		BaseActionToolItem.__init__(self, action, alt_action, label, iconname, tooltip)
 
+class TextViewToolButtonWrapModes(ActionStockToolButton):
+	"""
+	Toolbar button to cycle the wrap mode of a TextView: a click selects the next, a right click the previous wrap mode.
+	The wrap mode itself is the TextView's, whoever changes it.
+	Its tooltip is up to the user of the button, see the tooltip property.
+	Signal "mode-changed" (new wrap mode): the wrap mode of the TextView has changed.
+	"""
+	__gsignals__ = {
+		'mode-changed': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_NONE, (gobject.TYPE_PYOBJECT,)),
+	}
+	WRAP_MODES = (gtk.WRAP_WORD, gtk.WRAP_WORD_CHAR, gtk.WRAP_NONE)
+	
+	def __init__(self, textview):
+		ActionStockToolButton.__init__(self, action=self.set_next_wrap_mode, alt_action=self.set_prev_wrap_mode, iconname=gtk.STOCK_JUSTIFY_LEFT)
+		self.textview = textview
+		textview.connect('notify::wrap-mode', self._on_textview_wrap_mode_changed)
+	
+	def _on_textview_wrap_mode_changed(self, textview, pspec):
+		self.emit('mode-changed', textview.get_wrap_mode())
+	
+	def get_wrap_mode(self):
+		return self.textview.get_wrap_mode()
+	
+	def get_wrap_modes(self):
+		"""The wrap modes the button cycles through, in order."""
+		return list(self.WRAP_MODES)
+	
+	def set_wrap_mode(self, mode):
+		self.textview.set_wrap_mode(mode)
+	
+	def get_next_wrap_mode(self):
+		"""The wrap mode a click sets."""
+		return self._neighbour_wrap_mode(+1)
+	
+	def get_prev_wrap_mode(self):
+		"""The wrap mode a right click sets."""
+		return self._neighbour_wrap_mode(-1)
+	
+	def set_next_wrap_mode(self):
+		self.set_wrap_mode(self.get_next_wrap_mode())
+	
+	def set_prev_wrap_mode(self):
+		self.set_wrap_mode(self.get_prev_wrap_mode())
+	
+	def _neighbour_wrap_mode(self, direction):
+		modes = self.get_wrap_modes()
+		cur = self.get_wrap_mode()
+		return modes[((modes.index(cur) + direction) % len(modes)) if cur in modes else 0]
+	
+	@property
+	def tooltip(self):
+		"""The tooltip, as Pango markup."""
+		return self.child.get_tooltip_markup()
+	
+	@tooltip.setter
+	def tooltip(self, markup):
+		self.set_tooltip_markup(markup)
+
 class Menu(gtk.Menu):
 	def remove_all_menuitems(self):
 		for mi in self.get_children():
@@ -536,10 +594,12 @@ class TextView(gtk.TextView):
 		'font-changed': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_BOOLEAN, (gobject.TYPE_PYOBJECT, gobject.TYPE_PYOBJECT,)),
 	}
 	
-	def cycle_wrap_mode(self, direction=+1, modes=[gtk.WRAP_WORD, gtk.WRAP_WORD_CHAR, gtk.WRAP_NONE]):
-		cur = self.get_wrap_mode()
-		newidx = ((modes.index(cur) + direction) % len(modes)) if cur in modes else 0
-		self.set_wrap_mode(modes[newidx])
+	@property
+	def wrap_modes_button(self):
+		"""Toolbar button to cycle the wrap mode of this TextView. It is created on first use, the same one each time."""
+		if getattr(self, '_wrap_modes_button', None) is None:
+			self._wrap_modes_button = TextViewToolButtonWrapModes(self)
+		return self._wrap_modes_button
 	
 	@property
 	def font(self):

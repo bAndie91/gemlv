@@ -172,11 +172,29 @@ msgstr "Ham-jelentés"
 msgid "Wrap"
 msgstr "Tördelés"
 
-msgid "Soft / Hard / No Wrap"
-msgstr "Tördelés: szó / betű / nincs"
+msgid "Soft Wrap"
+msgstr "Tördelés szóhatáron"
 
-msgid "No / Soft / Hard Wrap"
-msgstr "Tördelés: nincs / szó / betű"
+msgid "Hard Wrap"
+msgstr "Szavakat is tördel"
+
+msgid "No Wrap"
+msgstr "Nincs tördelés"
+
+msgid "(Current wrap mode: %s)"
+msgstr "(Jelenlegi tördelés: %s)"
+
+msgctxt "wrap mode"
+msgid "soft"
+msgstr "szóhatáron"
+
+msgctxt "wrap mode"
+msgid "hard"
+msgstr "szavakat is"
+
+msgctxt "wrap mode"
+msgid "none"
+msgstr "nincs"
 
 msgid "Unfilter"
 msgstr "ne legyen szűrés"
