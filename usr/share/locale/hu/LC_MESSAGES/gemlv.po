@@ -157,11 +157,11 @@ msgstr "Válasz a Listára"
 msgid "Forward"
 msgstr "Továbbítás"
 
-msgid "Forward envelope"
-msgstr "Teljes levél továbbítása"
+msgid "Forward letter (envelope)"
+msgstr "Teljes E-mail továbbítása"
 
-msgid "Forward letter"
-msgstr "Levél szövegének továbbítása"
+msgid "Forward message (content)"
+msgstr "Üzenet szövegének továbbítása"
 
 msgid "Report Spam"
 msgstr "Spam-jelentés"

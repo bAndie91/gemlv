@@ -132,8 +132,8 @@ Email viewer and composer for email files, in GTK
 	- ```Ctrl-N``` Compose new Email
 	- ```Ctrl-Shift-R``` Reply
 	- ```Ctrl-R``` Reply to All
-	- ```Ctrl-F``` Forward message with envelope (headers and attachments)
-	- ```Ctrl-Shift-F``` Forward message (body only)
+	- ```Ctrl-F``` Forward message (body only)
+	- ```Ctrl-Shift-F``` Forward message with envelope (headers and attachments)
 	- ```Ctrl-U``` Filter/Unfilter rich text (non-plain text, eg: html, pdf, ...)
 	- ```Ctrl-H``` Show/Hide uncommon headers
 	- ```F4``` Edit draft message with external program
