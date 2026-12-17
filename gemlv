@@ -1537,6 +1537,10 @@ def on_press_button(btn, evt, func):
 	if evt.type == gtk.gdk.BUTTON_PRESS:
 		if evt.button == gui_toolkits.MOUSE_BUTTON_RIGHT or (evt.button == gui_toolkits.MOUSE_BUTTON_LEFT and evt.state & gtk.gdk.SHIFT_MASK):
 			act_button(func)
+			# Swallow the press. Otherwise the button is pressed down as usual and emits "clicked" on release,
+			# which runs the plain click action right after this one, so they undo each other
+			# (eg. the wrap mode cycles one step back, then one step forth).
+			return True
 	return False
 
 def pass_right_click(widget, event, func, *user_params):
