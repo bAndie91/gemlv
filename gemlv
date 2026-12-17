@@ -5390,7 +5390,9 @@ btnbox_right.pack_start(btn_save_struct, False, False)
 panel_right.pack_start(panel_content_image, True, True)
 panel_content_image.add(gtk.Image())
 panel_right.pack_start(spanel_content, True, True)
-spanel_content.add_with_viewport(panel_content)
+# Not add_with_viewport(): the TextView scrolls itself. In a Viewport it keeps the width it had in the widest layout,
+# so after "no wrap" the long lines stayed long when switching back to a wrapping mode.
+spanel_content.add(panel_content)
 panel_right.pack_start(tb_controls, False, True)
 
 win_main.set_icon_name('emblem-mail')
@@ -5417,6 +5419,7 @@ panel_body.set_position(int(Props['ui/view/attachments/width'] or 175))
 panel_body.connect('notify::position', lambda paned, pos: save_prop_later('ui/view/attachments/width', paned.get_position) if paned.get_position()>0 else True)
 spanel_parts.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 spanel_content.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
+spanel_content.set_shadow_type(gtk.SHADOW_IN)  # the border which the Viewport used to draw
 panel_parts.set_headers_visible(False)
 panel_parts.drag_source_set(gtk.gdk.BUTTON1_MASK, [], gtk.gdk.ACTION_COPY)
 panel_parts.connect('button-press-event', on_panel_parts_button_press_event)
