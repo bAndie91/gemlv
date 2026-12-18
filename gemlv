@@ -932,7 +932,9 @@ def run_desktopentry(args):
 
 def track_mouse_over_textview(tview, event):
 	tbuf = tview.get_buffer()
-	itr = tview.get_iter_at_location(int(event.x), int(event.y))
+	# event coordinates are relative to the visible text window; the iterator lookup needs buffer coordinates (differ when scrolled)
+	bx, by = tview.window_to_buffer_coords(gtk.TEXT_WINDOW_TEXT, int(event.x), int(event.y))
+	itr = tview.get_iter_at_location(bx, by)
 	tags = itr.get_tags()
 	is_over_link = any(tag.get_property('name') == 'hyperlink' for tag in tags)
 	tview.get_window(gtk.TEXT_WINDOW_TEXT).set_cursor(gtk.gdk.Cursor(gtk.gdk.HAND2) if is_over_link else None)
