@@ -408,19 +408,27 @@ class Scrollable(gtk.ScrolledWindow):
 			newvalue = hadj.upper - width
 		hadj.set_value(newvalue)
 	
-	def scroll_to_focused_widget(self):
+	def scroll_to_widget(self, widget):
+		"""
+		Scroll vertically, so the widget gets into view. Do nothing if it is not inside of this scrolled window,
+		eg. if it has been removed, or if it is not allocated yet.
+		(Note: the position is set with set_value(), which keeps it within the range and notifies the
+		viewport to move and redraw, unlike assigning the "value" attribute of the adjustment.)
+		"""
+		if widget is None or not widget.is_ancestor(self.child):
+			return
+		coordinates = widget.translate_coordinates(self.child, 0, 0)
+		if coordinates is None:
+			return
 		adjust = self.get_vadjustment()
-		focused = self.get_toplevel().get_focus()
-		
-		if focused is not None:
-			foc_left, foc_top = focused.translate_coordinates(self.child, 0, 0)
-			foc_bottom = foc_top + focused.get_allocation().height
-			top = adjust.value
-			bottom = top + adjust.page_size
-			if foc_top < top:
-				adjust.value = foc_top
-			elif foc_bottom > bottom:
-				adjust.value = foc_bottom - adjust.page_size
+		top = adjust.value
+		bottom = top + adjust.page_size
+		widget_top = coordinates[1]
+		widget_bottom = widget_top + widget.get_allocation().height
+		if widget_top < top:
+			adjust.set_value(widget_top)
+		elif widget_bottom > bottom:
+			adjust.set_value(widget_bottom - adjust.page_size)
 
 class ComboBoxEntry(gtk.ComboBoxEntry):
 	def get_value(self):

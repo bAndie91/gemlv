@@ -2210,8 +2210,10 @@ class GemlvComposerHeader(gtk.HBox):
 			self.wdg_value.set_position(-1)
 
 	def scrollfocus(self):
+		# scroll to this header, not to the focused widget: this runs from an idle callback
+		# and the focus may have moved to the message body by then
 		if self.get_visible():
-			spanel_comp_header.scroll_to_focused_widget()
+			spanel_comp_header.scroll_to_widget(self)
 
 	@property
 	def name(self):
