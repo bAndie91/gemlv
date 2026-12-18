@@ -1,5 +1,7 @@
 #!/usr/bin/env python2
 
+import weakref
+
 class BasicReuseable():
 	def __init__(self, value):
 		self.value = value
@@ -269,3 +271,18 @@ def first_yield(generatorinstance):
 		return generatorinstance.next()
 	except StopIteration:
 		return None
+
+def weak_method(method, default=None):
+	"""
+	Return a function which calls the bound method, but, unlike the method, doesn't keep the method's object alive.
+	It is for callbacks given to a GObject (signal handler, match function) which the callback's object owns directly or
+	indirectly: GObject keeps its callbacks, and what they refer to, until it is finalized. The garbage collector doesn't
+	see this reference, so such an object and the GObject would be kept alive by each other forever.
+	When the method's object is already gone, the function does nothing and returns default.
+	"""
+	owner = weakref.ref(method.im_self)
+	function = method.im_func
+	def call(*args):
+		obj = owner()
+		return default if obj is None else function(obj, *args)
+	return call

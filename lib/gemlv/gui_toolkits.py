@@ -6,7 +6,7 @@ from gemlv.constants import *
 import gobject
 import pango
 import re
-from pythonutils import coalesce
+from pythonutils import coalesce, weak_method
 
 MOUSE_BUTTON_LEFT = 1
 MOUSE_BUTTON_MIDDLE = 2
@@ -524,6 +524,221 @@ def coordinates(widget, corner):
 		return (X + x, Y + y + h, True)
 	elif corner == gtk.CORNER_BOTTOM_RIGHT:
 		return (X + x + w, Y + y + h, True)
+
+def find_widgets(root, klass):
+	"""Yield the root widget and all its descendants which are instances of klass."""
+	if isinstance(root, klass):
+		yield root
+	if isinstance(root, gtk.Container):
+		for child in root.get_children():
+			for found in find_widgets(child, klass):
+				yield found
+
+def get_completion_treeview(completion):
+	"""
+	Return the tree view in the popup of a gtk.EntryCompletion, or None if it is not found.
+	GTK does not expose it, so it is searched for by its model, which is a filter of the model of the completion.
+	"""
+	model = completion.get_model()
+	for window in gtk.window_list_toplevels():
+		# the popup is a window of a frame, skip the (many) windows of menus, tooltips, etc. quickly
+		if window.get_window_type() != gtk.WINDOW_POPUP or not isinstance(window.child, gtk.Frame):
+			continue
+		for treeview in find_widgets(window, gtk.TreeView):
+			filtered = treeview.get_model()
+			if isinstance(filtered, gtk.TreeModelFilter) and filtered.get_model() == model:
+				return treeview
+	return None
+
+class CompletionKeySync(object):
+	"""
+	Makes the keys which move the selection in the popup of a gtk.EntryCompletion (Up, Down, Page Up and Page Down,
+	see keyval_is_cursor_move() in gtkentry.c of GTK) start from the row which is selected, also if the pointer selected it.
+	GTK starts from where its keys left off, which it keeps in a private variable (current_selected, -1 is no row).
+	Only these keys change it, and opening the popup (sets -1), the pointer does not. So after the pointer has selected
+	a row, the keys start from some other row. The variable also decides what Escape, Left and Right do, so instead of
+	replacing the handling of the keys, the popup is fed the Up or Down key presses which lead its variable
+	to the selected row, before it gets the key itself. The variable is followed here, as it can not be read.
+	before_key_press() is to be called from a key-press-event handler of the entry, connected before the
+	completion is set to the entry, so that it runs before the handler of the popup.
+	"""
+	KEYS = (gtk.keysyms.Up, gtk.keysyms.KP_Up, gtk.keysyms.Down, gtk.keysyms.KP_Down, gtk.keysyms.Page_Up, gtk.keysyms.Page_Down)
+
+	def __init__(self, entry, treeview):
+		self.entry = entry
+		self.treeview = treeview
+		self.known_row = -1  # what the variable of GTK is believed to be
+		self.key_pending = False  # a key was given to the popup, which moved the selection and the variable
+		self.feeding = False
+		treeview.get_toplevel().connect('show', weak_method(self.on_popup_show))  # weak: the popup is owned by the completion of the entry
+
+	def on_popup_show(self, popup):
+		self.known_row = -1
+
+	def get_selected_row(self):
+		selected_paths = self.treeview.get_selection().get_selected_rows()[1]
+		return selected_paths[0][0] if selected_paths else -1
+
+	def on_key_handled(self):
+		"""Called when the main loop is back after a key, before the pointer could change the selection."""
+		self.known_row = self.get_selected_row()  # the popup selects the row of its variable
+		self.key_pending = False
+		return False  # not to repeat
+
+	def before_key_press(self, keyval):
+		if self.feeding or keyval not in self.KEYS or not self.treeview.get_toplevel().get_mapped():
+			return
+		selected_row = self.get_selected_row()
+		if self.key_pending:
+			self.known_row = selected_row  # the previous key was handled without going back to the main loop
+		else:
+			self.key_pending = True
+			glib.idle_add(self.on_key_handled, priority=glib.PRIORITY_HIGH)
+		self.feeding = True
+		try:
+			if self.known_row >= len(self.treeview.get_model()):  # the rows have got fewer, Down goes to no row
+				self.feed(gtk.keysyms.Down)
+				self.known_row = -1
+			for keyval in self.keys_leading_to(self.known_row, selected_row):
+				self.feed(keyval)
+			self.known_row = selected_row
+		finally:
+			self.feeding = False
+
+	@staticmethod
+	def keys_leading_to(row, target):
+		"""
+		Return the keys which move the variable of GTK from row to target (both -1 or the index of a row), exactly,
+		with as few key presses as possible: Page Up and Down move it by 14 rows. At the ends they would
+		stop at the first or last row, or go to no row, so the pages are taken only as far as it is safe.
+		"""
+		if target == row:
+			return []
+		if target > row:
+			keys = [gtk.keysyms.Down] if row < 0 else []  # from no row it goes to the first row
+			row = max(row, 0)
+			pages = (target - row) // 14
+			keys += [gtk.keysyms.Page_Down] * pages
+			keys += [gtk.keysyms.Down] * (target - row - 14 * pages)
+		else:
+			pages = (row - max(target, 0)) // 14
+			keys = [gtk.keysyms.Page_Up] * pages
+			keys += [gtk.keysyms.Up] * (row - 14 * pages - target)  # the first row goes to no row with one more
+		return keys
+
+	def feed(self, keyval):
+		event = gtk.gdk.Event(gtk.gdk.KEY_PRESS)
+		event.window = self.entry.window
+		event.send_event = True
+		event.time = 0
+		event.state = 0
+		event.keyval = int(keyval)
+		event.hardware_keycode = int(gtk.gdk.keymap_get_default().get_entries_for_keyval(keyval)[0][0])
+		event.group = 0
+		self.entry.emit('key-press-event', event)
+
+class SelectedRowTooltip(object):
+	"""
+	Shows the whole text of the selected row of a tree view in a tooltip above the row, when the text
+	of the row's cell is ellipsized. The native tooltips of GtkTreeView can not do this, because they are for the
+	pointer only, while this follows the selection, whether it is moved by the pointer or by the keyboard.
+	The cell has to be an ellipsizing text cell showing the markup of markup_column,
+	the text of the tooltip is the plain text of text_column.
+	"""
+	def __init__(self, treeview, cell, text_column, markup_column):
+		self.treeview = treeview
+		self.cell = cell
+		self.text_column = text_column
+		self.markup_column = markup_column
+		self.timer = None
+		self.window = None  # created when first needed, there is one of these objects for each address field
+		self.layout = None  # the text to paint in the window
+		self.layout_position = (0, 0)
+		# The handlers are weak, because the tree view (the selection, the window), which keeps them, is kept by this object.
+		treeview.get_selection().connect('changed', weak_method(self.on_selection_changed))
+		# not the tree view's unmap, hiding the popup window does not unmap the widgets in it
+		treeview.get_toplevel().connect('hide', weak_method(self.on_popup_hide))
+
+	def create_window(self):
+		# The text is laid out and painted here, not by a wrapping label, which is not sized right in GTK 2.
+		self.window = gtk.Window(gtk.WINDOW_POPUP)
+		self.window.set_screen(self.treeview.get_screen())
+		self.window.set_type_hint(gtk.gdk.WINDOW_TYPE_HINT_TOOLTIP)
+		self.window.set_name('gtk-tooltip')  # the name tooltips are styled by
+		self.window.set_app_paintable(True)
+		self.window.ensure_style()
+		self.window.connect('expose-event', weak_method(self.on_expose, True))
+		# A window is not destroyed by dropping the references to it, so it goes with the popup. This must not
+		# refer to self, because this object is gone sooner than the popup: it is not kept alive by it.
+		self.treeview.connect('destroy', lambda _treeview, window=self.window: window.destroy())
+
+	def hide(self):
+		if self.timer is not None:
+			glib.source_remove(self.timer)
+			self.timer = None
+		if self.window is not None:
+			self.window.hide()
+
+	def on_popup_hide(self, _popup):
+		self.hide()
+
+	def on_selection_changed(self, selection):
+		self.hide()
+		if selection.count_selected_rows() > 0:
+			self.timer = glib.timeout_add(self.treeview.get_settings().get_property('gtk-tooltip-timeout'), self.show)
+
+	def on_expose(self, window, event):
+		width, height = window.get_size()
+		window.style.paint_flat_box(window.window, gtk.STATE_NORMAL, gtk.SHADOW_OUT, None, window, 'tooltip', 0, 0, width, height)
+		window.style.paint_layout(window.window, gtk.STATE_NORMAL, True, None, window, 'tooltip', *self.layout_position + (self.layout,))
+		return True
+
+	def show(self):
+		self.timer = None
+		model, treeiter = self.treeview.get_selection().get_selected()
+		if treeiter is None or not self.treeview.get_toplevel().get_mapped():
+			return False
+		path = model.get_path(treeiter)
+		column = [col for col in self.treeview.get_columns() if self.cell in col.get_cell_renderers()][0]
+		if not self.is_ellipsized(model[path], column):
+			return False
+		if self.window is None:
+			self.create_window()
+		# the text wrapped to the width of the tree view, and the window as big as the text with its margins
+		margin_x, margin_y = 4 + self.window.style.xthickness, 4 + self.window.style.ythickness
+		self.layout = self.window.create_pango_layout(model[path][self.text_column])
+		self.layout.set_wrap(pango.WRAP_WORD_CHAR)
+		self.layout.set_width((self.treeview.allocation.width - 2 * margin_x) * pango.SCALE)
+		self.layout_position = (margin_x, margin_y)
+		text_width, text_height = self.layout.get_pixel_size()
+		width, height = text_width + 2 * margin_x, text_height + 2 * margin_y
+		self.window.resize(width, height)
+		# The bottom is half a row height above the top of the row, and the left side is half a row height right
+		# of the left side of the popup. (The row height is from the current theme.) If there is no room above the
+		# row, it is below the row at the same distance. It must not cover the row, because the popup takes the
+		# pointer over a window appearing under it as having left the row, and then deselects the row.
+		area = self.treeview.get_cell_area(path, column)
+		half_row = area.height // 2
+		row_top = self.treeview.get_bin_window().get_origin()[1] + area.y
+		x = self.treeview.get_toplevel().window.get_origin()[0] + half_row
+		y = row_top - half_row - height
+		screen = self.treeview.get_screen()
+		monitor = screen.get_monitor_geometry(screen.get_monitor_at_point(x, row_top))
+		if y < monitor.y:
+			y = row_top + area.height + half_row
+		x = max(monitor.x, min(x, monitor.x + monitor.width - width))
+		y = min(y, monitor.y + monitor.height - height)
+		self.window.move(x, y)
+		self.window.show()
+		return False  # not to repeat, when called by the timer
+
+	def is_ellipsized(self, row, column):
+		cell_width = column.cell_get_position(self.cell)[1] - 2 * self.cell.get_property('xpad')
+		layout = self.treeview.create_pango_layout('')
+		layout.set_markup(row[self.markup_column])
+		layout.set_ellipsize(self.cell.get_property('ellipsize'))
+		layout.set_width(cell_width * pango.SCALE)
+		return layout.is_ellipsized()
 
 class TreeStore(gtk.TreeStore):
 	@property

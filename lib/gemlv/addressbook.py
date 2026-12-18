@@ -87,6 +87,18 @@ def get_full():
 	load(callback = lambda addr, abook: abook.__setitem__(addr, True), userdata=abook)
 	return abook.keys()
 
+def get_all_lines():
+	"""
+	Return the non-blank lines of the addressbook (AddressbookLine objects) in the order of loading.
+	Unlike get_full(), repeated lines are all returned, each with its own source.
+	"""
+	lines = []
+	def collect(addr, _userdata):
+		if addr.strip():
+			lines.append(addr)
+	load(callback = collect)
+	return lines
+
 def add(section, address_line=None):
 	"add the given address line to the addressbook unless an entry with the same realname and email address is already there (in any addressbook section)"
 	addresses = get_full()
