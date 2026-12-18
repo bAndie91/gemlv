@@ -646,3 +646,9 @@ msgstr "Sendmail hibával fejeződött be."
 
 msgid "Sending failed."
 msgstr "Küldés meghiúsult."
+
+msgid "Address"
+msgstr "Cím"
+
+msgid "Source"
+msgstr "Forrás"
