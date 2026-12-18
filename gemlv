@@ -5137,7 +5137,7 @@ USERAGENT = PROGNAME + '/' + VERSION
 
 locale.setlocale(locale.LC_ALL, '')
 gettext.textdomain(PROGNAME)
-if 'TEXTDOMAINDIR' in os.environ: gettext.bindtextdomain(PROGNAME, os.path.abspath(os.environ['TEXTDOMAINDIR']))
+gettext.bindtextdomain(PROGNAME, os.path.abspath(os.environ['TEXTDOMAINDIR']) if 'TEXTDOMAINDIR' in os.environ else '/usr/share/locale')
 def _(msgid, msgctxt = None):
 	if msgctxt is not None:
 		gettext_key = msgctxt + chr(4) + msgid
