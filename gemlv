@@ -115,6 +115,7 @@ from gemlv.pythonutils import uniq
 from gemlv.pythonutils import filter_nones
 from gemlv.pythonutils import configured_object
 from gemlv.pythonutils import first_yield
+from gemlv.pythonutils import weak_method
 import gemlv.gui_toolkits as gui_toolkits
 from gemlv.gui_toolkits import TextView
 from gemlv.gui_toolkits import Toolbar
@@ -1952,13 +1953,28 @@ class GemlvComposerHeader(gtk.HBox):
 
 		self.completer = gtk.EntryCompletion()
 		self.wdg_value.set_completion(self.completer)
-		completer_model_column = {'text': 0, 'markup': 1, 'is_match': 2, 'order': 3}
-		self.completer.set_model(gtk.ListStore(str, str, bool, int))
+		completer_model_column = {'text': 0, 'markup': 1, 'is_match': 2, 'order': 3, 'source': 4}
+		self.completer.set_model(gtk.ListStore(str, str, bool, int, str))
 		self.completer.set_minimum_key_length(0)
-		self.completer.set_match_func(self.autocomplete_matcher, completer_model_column)
-		self.completer.connect('match-selected', self.autocomplete_select, completer_model_column)
+		# weak methods: the completion is owned by this header, and it would keep this header alive with the strong ones
+		self.completer.set_match_func(weak_method(self.autocomplete_matcher, False), completer_model_column)
+		self.completer.connect('match-selected', weak_method(self.autocomplete_select, False), completer_model_column)
 		self.completer.set_text_column(completer_model_column['text'])
-		self.completer.set_attributes(self.completer.get_cells()[0], markup=completer_model_column['markup'])
+		address_cell = self.completer.get_cells()[0]
+		self.completer.set_attributes(address_cell, markup=completer_model_column['markup'])
+		# the address is shortened to fit to the popup, so a long one doesn't push the source out of view
+		address_cell.set_property('ellipsize', pango.ELLIPSIZE_END)
+		# the addressbook the row comes from, at the right end of the row, small and gray
+		source_cell = gtk.CellRendererText()
+		source_cell.set_properties(foreground='gray50', scale=pango.SCALE_SMALL, xalign=1.0, xpad=8)
+		self.completer.pack_end(source_cell, False)
+		self.completer.set_attributes(source_cell, text=completer_model_column['source'])
+		# the whole address of a shortened row as tooltip, for the row selected by pointer or keyboard
+		completer_treeview = gui_toolkits.get_completion_treeview(self.completer)
+		self.completer_keys = None
+		if completer_treeview is not None:
+			self.completer_tooltip = gui_toolkits.SelectedRowTooltip(completer_treeview, address_cell, completer_model_column['text'], completer_model_column['markup'])
+			self.completer_keys = gui_toolkits.CompletionKeySync(self.wdg_value, completer_treeview)
 		self.completer.get_model().set_sort_column_id(completer_model_column['order'], gtk.SORT_ASCENDING)
 		self.completer.set_popup_single_match(True)
 
@@ -2067,6 +2083,10 @@ class GemlvComposerHeader(gtk.HBox):
 			# Trigger auto completion popup. [hack]
 			wdg.emit('changed')
 			return True
+		# Navigation keys in the open completion popup move from the selected row, even if the pointer selected it.
+		# This handler runs before that of the popup, as it was connected before the completion was set.
+		if self.completer_keys is not None:
+			self.completer_keys.before_key_press(evt.keyval)
 		return False
 
 	def propagate_button_press_event(self, w, evt):
@@ -2110,7 +2130,8 @@ class GemlvComposerHeader(gtk.HBox):
 		ac_model = self.completer.get_model()
 		ac_model.clear()
 		for item in autocomplete_list:
-			ac_model.append([item, glib.markup_escape_text(item), False, 0])
+			# only the lines loaded from the addressbook know their source, see gemlv.addressbook
+			ac_model.append([item, glib.markup_escape_text(item), False, 0, getattr(item, 'source', None)])
 		self.wdg_value.remove_data('autocomplete-computed-for')
 
 
@@ -2222,7 +2243,7 @@ class GemlvComposerHeader(gtk.HBox):
 			self.validators = None
 
 		if name in AddressbookHeaders:
-			self.set_autocomplete_list(gemlv.addressbook.get_full())
+			self.set_autocomplete_list(gemlv.addressbook.get_all_lines())
 		elif name in AutocompletionHeaders.keys():
 			self.set_autocomplete_list(AutocompletionHeaders[name])
 
