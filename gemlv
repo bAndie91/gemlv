@@ -4963,7 +4963,7 @@ def act_dispos_notif():
 			for al in getaddresslines(dnt_addresses):
 				composer_headers.add('To', al.addressline)
 		else:
-			composer_headers.add('To', str(guess_reply_addressline()))
+			composer_headers.add_multi('To', [al.addressline for al in guess_reply_addresslines()], is_manual_call=False)
 		lang = TheEmail.header['Accept-Language'].decoded
 		if lang:
 			savelang = os.environ['LANGUAGE']
