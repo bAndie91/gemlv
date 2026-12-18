@@ -164,6 +164,10 @@ class ButtonEventHandler(object):
 	def on_button_press(self, button, event, tool_button):
 		"""Handler of the "button-press-event" signal of the GtkButton of the tool button."""
 		if event.type == gtk.gdk.BUTTON_PRESS and self._is_alt_click(event):
+			if not tool_button.get_alt_action_sensitive():
+				# Nothing to do, and the left press of a Shift+left click must not act as a plain click either.
+				button.set_data('alt-click', None)
+				return True
 			button.set_data('alt-click', event.button)
 			button.pressed()
 			# Swallow the press, so what a left press would do on top of that does not happen
@@ -203,8 +207,10 @@ class BaseActionToolItem(object):
 	action: what a click on the button does.
 	alt_action: what a right click (or shift+left click) on the button does.
 	Both are either a callable, or a tuple of a callable and its arguments.
+	The alt_action can be disabled on its own, see set_alt_action_sensitive(): the button itself stays usable.
 	"""
 	def __init__(self, action, alt_action, label, iconname, tooltip):
+		self._alt_action_sensitive = True
 		self.set_data('stock', iconname)
 		iconlabel = None
 		stock = gtk.stock_lookup(iconname)
@@ -223,6 +229,13 @@ class BaseActionToolItem(object):
 				button = button.get_children()[0]  # a MenuToolButton has a box of its button and its arrow button
 			connect_loopless_signal(button, 'button-press-event', button_event_handler.on_button_press, self)
 			connect_loopless_signal(button, 'button-release-event', button_event_handler.on_button_release, self)
+
+	def set_alt_action_sensitive(self, sensitive):
+		"""While the alt_action is not sensitive, a right click (or Shift+left click) on the button does nothing."""
+		self._alt_action_sensitive = bool(sensitive)
+
+	def get_alt_action_sensitive(self):
+		return self._alt_action_sensitive
 
 class ActionStockToolButton(BaseActionToolItem, StockToolButton):
 	def __init__(self, action=None, alt_action=None, label=None, iconname=None, tooltip=None):

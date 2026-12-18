@@ -3120,21 +3120,38 @@ def on_textview_font_changed(tview, oldfont, newfont):
 	cur_slot = Props[propkey+'-slot'] or 'primary'
 	Props[propkey+'-'+cur_slot] = str(newfont)
 
-def update_save_struct_control(control, itpaths):
+def selection_has_structure(itpaths):
 	"""
 	Keeping the structure differs from plain saving only if the rows are on several MIME levels,
-	or a row has sub-parts to save into a directory. Otherwise the control is disabled, and says why.
+	or a row has sub-parts to save into a directory.
 	"""
 	levels = set(len(itpath) for itpath in itpaths)
 	has_subparts = any(Parts.iter_has_child(Parts.get_iter(itpath)) for itpath in itpaths)
-	has_structure = len(levels) > 1 or has_subparts
+	return len(levels) > 1 or has_subparts
+
+def update_save_struct_control(control, itpaths):
+	"""If there is no structure to keep in the rows, the control is disabled, and says why."""
+	has_structure = selection_has_structure(itpaths)
 	control.set_sensitive(has_structure)
 	control.set_tooltip_text(None if has_structure else _("There is no structure in the selection to keep"))
+
+def update_save_toolbutton(button, itpaths):
+	"""
+	Right click on the Save button of the toolbar saves with the structure kept. If there is no structure
+	to keep in the rows, that is disabled, and the tooltip does not offer it.
+	"""
+	has_structure = selection_has_structure(itpaths)
+	button.set_alt_action_sensitive(has_structure)
+	tooltip = _("Save")
+	if has_structure:
+		tooltip += '\n' + _("Right click:") + ' ' + _("Save with keeping structure")
+	button.set_tooltip_text(tooltip)
 
 def on_select_parts(selection):
 	itpaths = selection.get_selected_rows()[1]
 	stck_sign_good.hide()
 	stck_sign_bad.hide()
+	update_save_toolbutton(btn_save2, itpaths)
 	if len(itpaths) > 1:
 		panel_btnbox.show()
 		lbl_right.set_markup(_("Multiple (%s) selected attachments") % (len(itpaths)))
@@ -5568,7 +5585,7 @@ tb_controls.append_items([
 	GlobalNamedObject(ActionStockToolButton(iconname='dialog-warning', tooltip=_("Invalid signature"), action=show_signature_info), 'stck_sign_bad'),
 	GlobalNamedObject(LabelsToolItem(), 'footer_message_label'),
 	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_OPEN, action=act_open), 'btn_open2'),
-	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_SAVE, tooltip=_("Save")+'\n'+_("Right click:")+' '+_("Save with keeping structure"),
+	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_SAVE, tooltip=_("Save"),
 		action=act_save, alt_action=act_save_struct), 'btn_save2'),
 	SeparatorToolItem(),
 	GlobalNamedObject(ActionMenuToolButton(iconname=gtk.STOCK_ZOOM_FIT, label=_("Unfilter"), tooltip=_("Filter / Unfilter"), action=act_view_source), 'menubutton_filters'),
@@ -5579,6 +5596,7 @@ tb_controls.append_items([
 		]),
 ])
 
+update_save_toolbutton(btn_save2, [])  # nothing is selected yet
 footer_message_label.set_expand(True)
 footer_message_label.connect('labels-updated', lambda lti: map(lambda label: label.set_ellipsize(pango.ELLIPSIZE_MIDDLE), lti.labels))
 menubutton_filters.set_homogeneous(False)
