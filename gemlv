@@ -1882,13 +1882,14 @@ class GemlvComposerHeadersContainer(gtk.VBox):
 		If value is None, then header name matching is sufficient to remove the header.
 		"""
 		for box in self._headerboxes:
-			if box.name == name and (value is None or value == box.value):
+			if ((isinstance(name, (list, tuple, set)) and box.name in name) or box.name == name) \
+			   and (value is None or (isinstance(value, (list, tuple, set)) and box.value in value) or box.value == value):
 				box.cancel(manual=False)
-
+	
 	def remove_all(self):
 		for box in self._headerboxes:
 			box.cancel(manual=False)
-
+	
 	def remove_all_empty(self):
 		self.remove_multi('', '')
 
@@ -4106,10 +4107,9 @@ def update_composer_toolbar_toggle_buttons():
 		if hname == 'Importance':
 			if hval.lower().find('low')>-1:
 				radio_importance.set_active('low')
-				encountered_headers[hname] = True
 			elif hval.lower().find('high')>-1:
 				radio_importance.set_active('high')
-				encountered_headers[hname] = True
+			encountered_headers[hname] = True
 		if hname in [HDR_GDR, HDR_DNT]:
 			toggle_rqdn.set_active(True)
 			encountered_headers[hname] = True
@@ -5040,8 +5040,12 @@ def act_req_dispos_notif():
 
 def act_importance():
 	importance = radio_importance.get_active()
-	composer_headers.set_multi('Importance', [] if importance is None else [importance])
-	composer_headers.set_multi('Priority',   [] if importance is None else [Priorities[Importances.index(importance)]])
+	if importance is not None:
+		composer_headers.set_multi('Importance', [importance])
+		composer_headers.set_multi('Priority',   [Priorities[Importances.index(importance)]])
+	else:
+		composer_headers.remove_multi('Importance', ['low', 'high'])
+		composer_headers.remove_multi('Priority', ['non-urgent', 'urgent'])
 
 def act_edit_external():
 	menubutton_send.set_sensitive(False)
