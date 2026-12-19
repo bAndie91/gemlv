@@ -1946,47 +1946,47 @@ class GemlvComposerHeader(gtk.HBox):
 			plus = False
 			self.wdg_name = gtk.Label()
 		self.pack_start(self.wdg_name, False, True)
-
+		
 		self.wdg_value = gtk.Entry()
 		self.pack_start(self.wdg_value, True, True)
 		self.wdg_value.connect('changed', self.on_value_changed)
 		self.wdg_value.connect('key-press-event', self.on_keypress)
 		self.wdg_value.connect('populate-popup', self.on_populate_text_context_menu)
-
+		
 		self.completer = gtk.EntryCompletion()
 		self.wdg_value.set_completion(self.completer)
-		completer_model_column = {'text': 0, 'markup': 1, 'is_match': 2, 'order': 3, 'source': 4}
+		completer_model_column = {'text': 0, 'markup': 1, 'is_match': 2, 'order': 3, 'aux-data': 4}
 		self.completer.set_model(gtk.ListStore(str, str, bool, int, str))
 		self.completer.set_minimum_key_length(0)
 		# weak methods: the completion is owned by this header, and it would keep this header alive with the strong ones
 		self.completer.set_match_func(weak_method(self.autocomplete_matcher, False), completer_model_column)
 		self.completer.connect('match-selected', weak_method(self.autocomplete_select, False), completer_model_column)
 		self.completer.set_text_column(completer_model_column['text'])
-		address_cell = self.completer.get_cells()[0]
-		self.completer.set_attributes(address_cell, markup=completer_model_column['markup'])
+		data_cell = self.completer.get_cells()[0]
+		self.completer.set_attributes(data_cell, markup=completer_model_column['markup'])
 		# the address is shortened to fit to the popup, so a long one doesn't push the source out of view
-		address_cell.set_property('ellipsize', pango.ELLIPSIZE_END)
+		data_cell.set_property('ellipsize', pango.ELLIPSIZE_END)
 		# the addressbook the row comes from, at the right end of the row, small and gray
-		source_cell = gtk.CellRendererText()
-		source_cell.set_properties(foreground='gray50', scale=pango.SCALE_SMALL, xalign=1.0, xpad=8)
-		self.completer.pack_end(source_cell, False)
-		self.completer.set_attributes(source_cell, text=completer_model_column['source'])
+		aux_cell = gtk.CellRendererText()
+		aux_cell.set_properties(foreground='gray50', scale=pango.SCALE_SMALL, xalign=1.0, xpad=8)
+		self.completer.pack_end(aux_cell, False)
+		self.completer.set_attributes(aux_cell, text=completer_model_column['aux-data'])
 		# the whole address of a shortened row as tooltip, for the row selected by pointer or keyboard
 		completer_treeview = gui_toolkits.get_completion_treeview(self.completer)
 		self.completer_keys = None
 		if completer_treeview is not None:
-			self.completer_tooltip = gui_toolkits.SelectedRowTooltip(completer_treeview, address_cell, completer_model_column['text'], completer_model_column['markup'])
+			self.completer_tooltip = gui_toolkits.SelectedRowTooltip(completer_treeview, data_cell, completer_model_column['text'], completer_model_column['markup'])
 			self.completer_keys = gui_toolkits.CompletionKeySync(self.wdg_value, completer_treeview)
 		self.completer.get_model().set_sort_column_id(completer_model_column['order'], gtk.SORT_ASCENDING)
 		self.completer.set_popup_single_match(True)
-
+		
 		self.btn_datetime = StockButton('', 'x-office-calendar', icon_size=gtk.ICON_SIZE_MENU)
 		self.btn_datetime.set_tooltip_text(_("Pick date and time"))
 		self.btn_datetime.set_relief(gtk.RELIEF_NONE)
 		self.pack_start(self.btn_datetime, False, False)
 		self.btn_datetime.connect('clicked', self.pick_datetime)
 		self.btn_datetime.connect('button-press-event', self.propagate_button_press_event)
-
+		
 		self.btn_suggestions = StockButton('', gtk.STOCK_DIALOG_INFO, icon_size=gtk.ICON_SIZE_MENU)
 		self.btn_suggestions.set_tooltip_text(_("Suggestions…"))
 		self.btn_suggestions.set_relief(gtk.RELIEF_NONE)
@@ -2044,7 +2044,10 @@ class GemlvComposerHeader(gtk.HBox):
 		return ac_model.get_value(treeiter, column['is_match'])
 	
 	def autocomplete_select(self, completion, model, treeiter, column):
-		self.wdg_value.set_text(AddressLine(MimeDecoded(model[treeiter][column['text']])).addressline)
+		if self.name in AddressbookHeaders:
+			self.wdg_value.set_text(AddressLine(MimeDecoded(model[treeiter][column['text']])).addressline)
+		else:
+			self.wdg_value.set_text(model[treeiter][column['text']])
 		return True
 	
 	def open_suggestions_panel(self, wdg):
