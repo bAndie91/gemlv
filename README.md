@@ -211,6 +211,7 @@ not exhaustive lists
 
 - gnupg <https://bitbucket.org/vinay.sajip/python-gnupg.git>, <https://github.com/vsajip/python-gnupg>
 - pyxdg <https://www.freedesktop.org/wiki/Software/pyxdg/>
+- hband_tools: `lib/hband_tools` of the hband-tools repository (`make install` there), not shipped with gemlv. It needs a version where `PropertyPersistor` takes the `appname` parameter.
 
 ### Optional Dependencies
 

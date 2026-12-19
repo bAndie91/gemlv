@@ -117,6 +117,7 @@ from gemlv.pythonutils import configured_object
 from gemlv.pythonutils import first_yield
 from gemlv.pythonutils import weak_method
 import gemlv.gui_toolkits as gui_toolkits
+from hband_tools.gui import PropertyPersistor, TreeViewSpacerColumn, move_within_screen
 from gemlv.gui_toolkits import TextView
 from gemlv.gui_toolkits import Toolbar
 from gemlv.gui_toolkits import SeparatorToolItem
@@ -1234,9 +1235,7 @@ def on_window_configure(widget, event):
 	elif widget == win_comp:
 		winname = 'composer'
 	else:
-		winname = widget.get_data('ui-unit-name')
-		if winname is None:
-			raise Exception("widget type unknown: %s" % repr(widget))
+		raise Exception("widget type unknown: %s" % repr(widget))
 	for k, v in ('position/x', event.x), ('position/y', event.y), ('width', event.width), ('height', event.height):
 		Props['ui/%s/%s' % (winname, k)] = v
 
@@ -4181,10 +4180,12 @@ class AddressBrowser(gtk.Window):
 		b_close = StockButton(stock=gtk.STOCK_CLOSE)
 
 		self.set_modal(modal_window)
-		winname = 'addressbook'
-		self.set_default_size(int(Props['ui/%(winname)s/width'%{'winname':winname}] or 280), int(Props['ui/%(winname)s/height'%{'winname':winname}] or 400))
-		self.set_data('ui-unit-name', winname)
-		self.connect('configure-event', on_window_configure)
+		self.set_default_size(280, 400)
+		self.property_persistor = PropertyPersistor(self, 'addressbook', [
+			('geometry', 'configure-event', lambda wdg, evt: [evt.width, evt.height], lambda wdg, value: wdg.set_default_size(*value)),
+			('position', 'configure-event', lambda wdg, evt: list(wdg.get_position()), lambda wdg, value: move_within_screen(wdg, *value)),
+		], appname=PROGNAME)
+		self.property_persistor.apply_saved_properties()
 		self.set_border_width(4)
 
 		self.selection.set_mode(gtk.SELECTION_SINGLE if single_select else gtk.SELECTION_MULTIPLE)
@@ -4193,11 +4194,25 @@ class AddressBrowser(gtk.Window):
 		scroll.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
 		self.treeview.set_headers_visible(True)
 		self.treeview.set_rules_hint(True)
-		self.treeview.insert_column_with_data_func(0, _("Address"), gtk.CellRendererText(), self.render_label)
-		self.treeview.get_column(0).set_expand(True)
-		self.treeview.insert_column_with_attributes(1, _("Source"), gtk.CellRendererText(), text=AddressListStore.COL_SOURCE)
-		for column in self.treeview.get_columns():
+		address_cell, source_cell = gtk.CellRendererText(), gtk.CellRendererText()
+		address_cell.set_property('ellipsize', pango.ELLIPSIZE_END)
+		source_cell.set_property('ellipsize', pango.ELLIPSIZE_END)
+		address_column = gui_toolkits.TreeViewColumn(_("Address"), address_cell)
+		address_column.set_cell_data_func(address_cell, self.render_label)
+		source_column = gui_toolkits.TreeViewColumn(_("Source"), source_cell, text=AddressListStore.COL_SOURCE)
+		# The columns keep their widths, except when the user resizes them, and the spacer takes the free space of
+		# the view. Their widths are restored from the last time.
+		self.column_persistors = []
+		for name, column, default_width in ('address', address_column, 190), ('source', source_column, 70):
 			column.set_resizable(True)
+			column.set_sizing(gtk.TREE_VIEW_COLUMN_FIXED)
+			column.set_fixed_width(default_width)
+			self.treeview.append_column(column)
+			self.column_persistors.append(PropertyPersistor(column, 'addressbook.column.' + name, [
+				('width', 'width-changed', lambda col, width: width, lambda col, width: col.set_fixed_width(width) if width > 0 else None),
+			], appname=PROGNAME))
+			self.column_persistors[-1].apply_saved_properties()
+		self.treeview.append_column(TreeViewSpacerColumn())
 		# show only rows which match to the text typed by the user, the best hits first
 		self.listfilter.set_visible_func(self.is_row_visible)
 		self.listsorter.set_sort_column_id(AddressListStore.COL_ORDER, gtk.SORT_ASCENDING)

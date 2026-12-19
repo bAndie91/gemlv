@@ -442,6 +442,29 @@ class ComboBoxEntry(gtk.ComboBoxEntry):
 		"set the user-input text (regardless of that equivalent text is in the drop-down list or not)"
 		self.child.set_text(newtext)
 
+class TreeViewColumn(gtk.TreeViewColumn):
+	"""
+	A column which emits 'width-changed' with the new width, whenever its positive width changes after it got its first one.
+	Give the columns a fixed sizing and add a hband_tools.gui.TreeViewSpacerColumn after them, then the width is changed only
+	by the user dragging the header's edge or by set_fixed_width().
+	"""
+	__gsignals__ = {
+		'width-changed': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_NONE, (int,)),
+	}
+
+	def __init__(self, *args, **kwargs):
+		super(TreeViewColumn, self).__init__(*args, **kwargs)
+		self._saved_width = None
+		self.connect_after('notify::width', self._on_width_changed)
+
+	def _on_width_changed(self, me, gparam):
+		width = self.get_width()
+		if width != self._saved_width:
+			was_known = self._saved_width is not None
+			self._saved_width = width
+			if was_known and width > 0:
+				self.emit('width-changed', width)
+
 class Clock(gtk.HBox):
 	def __init__(self):
 		super(self.__class__, self).__init__()
