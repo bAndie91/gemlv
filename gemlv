@@ -4102,17 +4102,16 @@ def update_composer_toolbar_toggle_buttons():
 	for hname, hval in composer_headers.headers:
 		if hname == 'Importance':
 			if hval.lower().find('low')>-1:
-				toggle_unimportant.set_active(True)
+				radio_importance.set_active('low')
 				encountered_headers[hname] = True
 			elif hval.lower().find('high')>-1:
-				toggle_important.set_active(True)
+				radio_importance.set_active('high')
 				encountered_headers[hname] = True
 		if hname in [HDR_GDR, HDR_DNT]:
 			toggle_rqdn.set_active(True)
 			encountered_headers[hname] = True
 	if 'Importance' not in encountered_headers:
-		toggle_important.set_active(False)
-		toggle_unimportant.set_active(False)
+		radio_importance.set_active(None)
 	if HDR_GDR not in encountered_headers and HDR_DNT not in encountered_headers:
 		toggle_rqdn.set_active(False)
 
@@ -5037,11 +5036,9 @@ def act_req_dispos_notif():
 		composer_headers.remove_multi(name=HDR_DNT)
 
 def act_importance():
-	importance = 1
-	if toggle_important.get_active(): importance = 2
-	elif toggle_unimportant.get_active(): importance = 0
-	composer_headers.set_multi('Importance', [] if importance == 1 else [Importances[importance]])
-	composer_headers.set_multi('Priority',   [] if importance == 1 else [Priorities[importance]])
+	importance = radio_importance.get_active()
+	composer_headers.set_multi('Importance', [] if importance is None else [importance])
+	composer_headers.set_multi('Priority',   [] if importance is None else [Priorities[Importances.index(importance)]])
 
 def act_edit_external():
 	menubutton_send.set_sensitive(False)
@@ -5780,12 +5777,10 @@ tb_comp_controls.append_items([
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='mail-mark-read', tooltip=_("Ask Disposition Notification"),
 		action=act_req_dispos_notif), 'toggle_rqdn'),
 	SeparatorToolItem(),
-	RadioToggleButtonSet([
-		GlobalNamedObject(ActionStockToggleToolButton(iconname='emblem-generic', label=_("Low importance"),
-			action=act_importance), 'toggle_unimportant'),
-		GlobalNamedObject(ActionStockToggleToolButton(iconname='emblem-important', label=_("Important"),
-			action=act_importance), 'toggle_important'),
-	]),
+	GlobalNamedObject(RadioToggleButtonSet([
+		('low', 'emblem-generic', _("Low importance")),
+		('high', 'emblem-important', _("Important")),
+	], action=act_importance), 'radio_importance'),
 	SeparatorToolItem(),
 	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_EDIT, tooltip=_("Edit with External Program"),
 		action=act_edit_external), 'menubutton_edit_external'),

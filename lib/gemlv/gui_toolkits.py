@@ -96,7 +96,6 @@ class StockToggleToolButton(gtk.ToggleToolButton):
 
 class Toolbar(gtk.Toolbar):
 	def append_items(self, items):
-		"""Append the items in order. A RadioToggleButtonSet stands for its buttons."""
 		for it in items:
 			self.insert(it, -1)
 
@@ -258,27 +257,62 @@ class ActionStockToggleToolButton(BaseActionToolItem, StockToggleToolButton):
 
 class RadioToggleButtonSet(gtk.ToolItem):
 	"""
-	Toggle tool buttons which work like radio buttons: pressing one releases the others.
+	A tool item of toggle buttons which work like radio buttons: pressing one releases the others.
 	Unlike with real radio buttons, the pressed button can be released too, so none of them may be pressed.
-
-	The buttons are put on a toolbar as usual: pass the set to Toolbar.append_items() in place of its buttons.
+	
+	buttons: a (button_name, iconname, label) for each button. The set creates the buttons and owns them,
+	they are referred to by their names.
+	action: what a change of the pressed button does, no matter if the user or set_active() made it.
+	A callable, or a tuple of a callable and its arguments. It runs once per change, and sees the new state
+	by get_active(). It sets things up after the state, so set_active() calls from within it are ignored.
 	"""
-	def __init__(self, buttons):
+	def __init__(self, buttons, action=None):
 		super(RadioToggleButtonSet, self).__init__()
+		self._action = action
+		self._active = None
+		self._releasing = False
+		self._acting = False
+		self._buttons = {}
 		hbox = gtk.HBox()
 		self.add(hbox)
-		self.buttons = list(buttons)
-		for button in self.buttons:
+		for button_name, iconname, label in buttons:
+			button = ActionStockToggleToolButton(iconname=iconname, label=label)
+			button.connect('toggled', self._on_toggled, button_name)
 			hbox.pack_start(button)
-			button.connect('toggled', self._on_toggled)
+			self._buttons[button_name] = button
 		self.show_all()
 
-	def _on_toggled(self, toggled_button):
-		if not toggled_button.get_active():
+	def get_active(self):
+		"""The name of the pressed button, or None if none is pressed."""
+		return self._active
+
+	def set_active(self, button_name):
+		"""Press the button of this name and release the others, or release all of them if it is None."""
+		if button_name is not None and button_name not in self._buttons:
+			raise KeyError(button_name)
+		if not self._acting:
+			self._change(button_name)
+
+	def _on_toggled(self, button, button_name):
+		"""Handler of the "toggled" signal of the buttons: a change by the user, the changes of the set itself are in _change()."""
+		if not self._releasing:
+			self._change(button_name if button.get_active() else None)
+
+	def _change(self, button_name):
+		if button_name == self._active:
 			return
-		for button in self.buttons:
-			if button is not toggled_button:
-				button.set_active(False)
+		self._active = button_name
+		self._releasing = True
+		try:
+			for name, button in self._buttons.iteritems():
+				button.set_active(name == button_name)
+		finally:
+			self._releasing = False
+		self._acting = True
+		try:
+			ButtonEventHandler._act_button(self._action)
+		finally:
+			self._acting = False
 
 class ActionMenuToolButton(BaseActionToolItem, gtk.MenuToolButton):
 	def __init__(self, action=None, alt_action=None, label=None, iconname=None, tooltip=None):
