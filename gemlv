@@ -129,6 +129,7 @@ from gemlv.gui_toolkits import StockToolButton
 from gemlv.gui_toolkits import StockToggleToolButton
 from gemlv.gui_toolkits import ActionStockToolButton
 from gemlv.gui_toolkits import ActionStockToggleToolButton
+from gemlv.gui_toolkits import RadioToggleButtonSet
 from gemlv.gui_toolkits import ActionMenuToolButton
 from gemlv.gui_toolkits import StockMenuItem
 from gemlv.gui_toolkits import connect_loopless_signal
@@ -4102,11 +4103,9 @@ def update_composer_toolbar_toggle_buttons():
 		if hname == 'Importance':
 			if hval.lower().find('low')>-1:
 				toggle_unimportant.set_active(True)
-				toggle_important.set_active(False)
 				encountered_headers[hname] = True
 			elif hval.lower().find('high')>-1:
 				toggle_important.set_active(True)
-				toggle_unimportant.set_active(False)
 				encountered_headers[hname] = True
 		if hname in [HDR_GDR, HDR_DNT]:
 			toggle_rqdn.set_active(True)
@@ -5044,16 +5043,6 @@ def act_importance():
 	composer_headers.set_multi('Importance', [] if importance == 1 else [Importances[importance]])
 	composer_headers.set_multi('Priority',   [] if importance == 1 else [Priorities[importance]])
 
-def on_toggled(wdg):
-	if wdg in [toggle_unimportant, toggle_important]:
-		if wdg.get_active():
-			if wdg == toggle_important:
-				toggle_unimportant.set_active(False)
-			elif wdg == toggle_unimportant:
-				toggle_important.set_active(False)
-			return True
-	return False
-
 def act_edit_external():
 	menubutton_send.set_sensitive(False)
 	panel_edit_message.set_sensitive(False)
@@ -5789,12 +5778,14 @@ tb_comp_controls.append_items([
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='dialog-password', tooltip=_("Encrypt")), 'toggle_encrypt'),
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='mail-signed', tooltip=_("Crypto-Sign")), 'toggle_sign'),
 	GlobalNamedObject(ActionStockToggleToolButton(iconname='mail-mark-read', tooltip=_("Ask Disposition Notification"),
-		action=act_req_dispos_notif, toggle_action=on_toggled), 'toggle_rqdn'),
+		action=act_req_dispos_notif), 'toggle_rqdn'),
 	SeparatorToolItem(),
-	GlobalNamedObject(ActionStockToggleToolButton(iconname='emblem-generic', label=_("Low importance"),
-		action=act_importance, toggle_action=on_toggled), 'toggle_unimportant'),
-	GlobalNamedObject(ActionStockToggleToolButton(iconname='emblem-important', label=_("Important"),
-		action=act_importance, toggle_action=on_toggled), 'toggle_important'),
+	RadioToggleButtonSet([
+		GlobalNamedObject(ActionStockToggleToolButton(iconname='emblem-generic', label=_("Low importance"),
+			action=act_importance), 'toggle_unimportant'),
+		GlobalNamedObject(ActionStockToggleToolButton(iconname='emblem-important', label=_("Important"),
+			action=act_importance), 'toggle_important'),
+	]),
 	SeparatorToolItem(),
 	GlobalNamedObject(ActionStockToolButton(iconname=gtk.STOCK_EDIT, tooltip=_("Edit with External Program"),
 		action=act_edit_external), 'menubutton_edit_external'),

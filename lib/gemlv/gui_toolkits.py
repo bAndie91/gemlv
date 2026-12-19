@@ -96,6 +96,7 @@ class StockToggleToolButton(gtk.ToggleToolButton):
 
 class Toolbar(gtk.Toolbar):
 	def append_items(self, items):
+		"""Append the items in order. A RadioToggleButtonSet stands for its buttons."""
 		for it in items:
 			self.insert(it, -1)
 
@@ -254,6 +255,30 @@ class ActionStockToggleToolButton(BaseActionToolItem, StockToggleToolButton):
 			if type(toggle_action) != type(()):
 				toggle_action = (toggle_action,)
 			connect_loopless_signal(self, 'toggled', *toggle_action)
+
+class RadioToggleButtonSet(gtk.ToolItem):
+	"""
+	Toggle tool buttons which work like radio buttons: pressing one releases the others.
+	Unlike with real radio buttons, the pressed button can be released too, so none of them may be pressed.
+
+	The buttons are put on a toolbar as usual: pass the set to Toolbar.append_items() in place of its buttons.
+	"""
+	def __init__(self, buttons):
+		super(RadioToggleButtonSet, self).__init__()
+		hbox = gtk.HBox()
+		self.add(hbox)
+		self.buttons = list(buttons)
+		for button in self.buttons:
+			hbox.pack_start(button)
+			button.connect('toggled', self._on_toggled)
+		self.show_all()
+
+	def _on_toggled(self, toggled_button):
+		if not toggled_button.get_active():
+			return
+		for button in self.buttons:
+			if button is not toggled_button:
+				button.set_active(False)
 
 class ActionMenuToolButton(BaseActionToolItem, gtk.MenuToolButton):
 	def __init__(self, action=None, alt_action=None, label=None, iconname=None, tooltip=None):
