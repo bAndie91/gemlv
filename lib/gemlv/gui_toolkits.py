@@ -255,6 +255,15 @@ class ActionStockToggleToolButton(BaseActionToolItem, StockToggleToolButton):
 				toggle_action = (toggle_action,)
 			connect_loopless_signal(self, 'toggled', *toggle_action)
 
+def StyledWidget(klass_init, style):
+	import random
+	style_id = str(random.randint(10000, 100000))
+	rcstyle = 'style \"custom-style-%s\" { %s }\nwidget \"*custom-styled-widget-%s\" style \"custom-style-%s\"' % (style_id, style, style_id, style_id)
+	gtk.rc_parse_string(rcstyle)
+	obj = klass_init[0](*klass_init[1:])
+	obj.set_name('custom-styled-widget-%s' % style_id)
+	return obj
+
 class RadioToggleButtonSet(gtk.ToolItem):
 	"""
 	A tool item of toggle buttons which work like radio buttons: pressing one releases the others.
@@ -273,15 +282,22 @@ class RadioToggleButtonSet(gtk.ToolItem):
 		self._releasing = False
 		self._acting = False
 		self._buttons = {}
-		hbox = gtk.HBox()
-		self.add(hbox)
+		self._innerbox = StyledWidget((gtk.Toolbar,), 'GtkToolbar::shadow-type = none')
+		self._innerbox.set_show_arrow(False)
+		self.add(self._innerbox)
 		for button_name, iconname, label in buttons:
 			button = ActionStockToggleToolButton(iconname=iconname, label=label)
 			button.connect('toggled', self._on_toggled, button_name)
-			hbox.pack_start(button)
+			self._innerbox.insert(button, -1)
 			self._buttons[button_name] = button
 		self.show_all()
-
+		self.connect('toolbar-reconfigured', self.on_toolbar_reconfigured)
+	
+	def on_toolbar_reconfigured(self, item):
+		self._innerbox.set_icon_size(self.get_icon_size())
+		self._innerbox.set_style(self.get_toolbar_style())
+		self._innerbox.set_orientation(self.get_orientation())
+	
 	def get_active(self):
 		"""The name of the pressed button, or None if none is pressed."""
 		return self._active
