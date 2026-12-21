@@ -29,6 +29,61 @@ class ScrolledLabelView(gtk.ScrolledWindow):
 	def set_text(self, text):
 		self.label.set_markup('<tt>' + glib.markup_escape_text(text) + '</tt>')
 
+class WrapModeLabel(gtk.Label):
+	"""
+	A Label which is wrapped like a TextView: its wrap mode is gtk.WRAP_NONE, gtk.WRAP_WORD, gtk.WRAP_WORD_CHAR or gtk.WRAP_CHAR.
+	While it is wrapped, the second and the following lines of each paragraph are indented (hanging indent, like in a
+	word processor). The layout does this, no whitespace is added to the text.
+	Signal "wrap-mode-changed" (new wrap mode): the wrap mode has changed.
+	"""
+	__gsignals__ = {
+		'wrap-mode-changed': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_NONE, (gobject.TYPE_PYOBJECT,)),
+	}
+	PANGO_WRAP_MODES = {
+		gtk.WRAP_WORD: pango.WRAP_WORD,
+		gtk.WRAP_WORD_CHAR: pango.WRAP_WORD_CHAR,
+		gtk.WRAP_CHAR: pango.WRAP_CHAR,
+	}
+	INDENT_CHARS = 4  # the width of the hanging indent, in average characters of the font
+
+	def get_wrap_mode(self):
+		if not self.get_line_wrap():
+			return gtk.WRAP_NONE
+		pango_mode = self.get_line_wrap_mode()
+		return [mode for mode, pmode in self.PANGO_WRAP_MODES.iteritems() if pmode == pango_mode][0]
+
+	def set_wrap_mode(self, mode):
+		if mode != gtk.WRAP_NONE and mode not in self.PANGO_WRAP_MODES:
+			raise ValueError(mode)
+		if mode == self.get_wrap_mode():
+			return
+		if mode == gtk.WRAP_NONE:
+			self.set_line_wrap(False)
+		else:
+			self.set_line_wrap_mode(self.PANGO_WRAP_MODES[mode])
+			self.set_line_wrap(True)
+		self.emit('wrap-mode-changed', mode)
+
+	# The label drops its layout whenever it changes, and makes a new one when it needs it, so the indent is set in
+	# front of the label's use of the layout, for its size and for painting it. (The signal handlers of the
+	# widget's "size-request" signal run after the class handler, so overriding the virtual methods is the way.)
+	def do_size_request(self, requisition):
+		self._indent_layout()
+		gtk.Label.do_size_request(self, requisition)
+
+	def do_expose_event(self, event):
+		self._indent_layout()
+		return gtk.Label.do_expose_event(self, event)
+
+	def _indent_layout(self):
+		layout = self.get_layout()
+		if self.get_wrap_mode() == gtk.WRAP_NONE:
+			layout.set_indent(0)
+		else:
+			context = layout.get_context()
+			char_width = context.get_metrics(context.get_font_description(), context.get_language()).get_approximate_char_width()
+			layout.set_indent(-self.INDENT_CHARS * char_width)  # negative: the first line is the one which is not indented
+
 class LabelsToolItem(gtk.ToolItem):
 	__gsignals__ = {
 		'labels-updated': (gobject.SIGNAL_RUN_LAST, gobject.TYPE_BOOLEAN, ()),

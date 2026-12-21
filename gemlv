@@ -130,6 +130,7 @@ from gemlv.gui_toolkits import StockToggleToolButton
 from gemlv.gui_toolkits import ActionStockToolButton
 from gemlv.gui_toolkits import ActionStockToggleToolButton
 from gemlv.gui_toolkits import RadioToggleButtonSet
+from gemlv.gui_toolkits import WrapModeLabel
 from gemlv.gui_toolkits import ActionMenuToolButton
 from gemlv.gui_toolkits import StockMenuItem
 from gemlv.gui_toolkits import connect_loopless_signal
@@ -1287,7 +1288,7 @@ def imagerotation_cb(transformation, user_data):
 		warnx("unknown image transformation code %d" % transformation)
 
 def resize_panel_view_header(wdg, rect=None):
-	if not panel_view_header.get_data('all-headers'):
+	if panel_view_header.get_wrap_mode() != gtk.WRAP_NONE:
 		if rect is None: rect = wdg.get_allocation()
 		h, v = panel_view_header.get_padding()
 		panel_view_header.set_size_request(rect.width - h - 4, -1)
@@ -3094,6 +3095,10 @@ def get_wrap_mode_label(mode):
 		gtk.WRAP_NONE: _("none", gettext_context),
 	}.get(mode)
 
+def get_wrap_mode_by_nick(nick):
+	"""The gtk.WRAP_* constant of its value_nick, eg. 'word-char'."""
+	return getattr(gtk, 'WRAP_' + nick.upper().replace('-', '_'))
+
 def update_wrap_modes_tooltip(button, mode=None):
 	"""
 	Tell in the tooltip of a TextViewToolButtonWrapModes the current wrap mode, and what its left and right click do:
@@ -3195,9 +3200,6 @@ def act_show_view_headers(chkmi):
 
 def show_view_headers(show=True):
 	if show:
-		spanel_view_header.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
-		panel_view_header.set_size_request(-1, -1)
-		panel_view_header.set_line_wrap(False)
 		headers_markup = [ \
 			PMU_HEAD + glib.markup_escape_text(header.raw_name) + PMU_HEAD_CLOSE + ': ' + \
 			glib.markup_escape_text(header.value.decoded) \
@@ -3205,11 +3207,44 @@ def show_view_headers(show=True):
 		]
 		panel_view_header.set_markup(list2text(headers_markup))
 	else:
-		spanel_view_header.set_policy(gtk.POLICY_NEVER, gtk.POLICY_AUTOMATIC)
-		resize_panel_view_header(spanel_view_header)
-		panel_view_header.set_line_wrap(True)
 		panel_view_header.set_markup(get_headers_markup(TheEmail))
 	panel_view_header.set_data('all-headers', show)
+
+def on_header_wrap_mode_changed(label, wrap_mode):
+	"""A wrapped header panel is as wide as the window and scrolls vertically only, an unwrapped one is as wide as its text."""
+	if wrap_mode == gtk.WRAP_NONE:
+		spanel_view_header.set_policy(gtk.POLICY_AUTOMATIC, gtk.POLICY_AUTOMATIC)
+		label.set_size_request(-1, -1)
+	else:
+		spanel_view_header.set_policy(gtk.POLICY_NEVER, gtk.POLICY_AUTOMATIC)
+		spanel_view_header.queue_resize()  # the "size-allocate" of it sets the width of the panel, see resize_panel_view_header()
+
+def get_wrap_menuitem(wdg):
+	"""
+	A menu item with a submenu to select the wrap mode of a TextView or WrapModeLabel.
+	The modes are in the order the wrap mode buttons of the TextViews cycle them.
+	"""
+	submenu = gtk.Menu()
+	group = None
+	items = []
+	for wrap_mode in gui_toolkits.TextViewToolButtonWrapModes.WRAP_MODES:
+		mi = gtk.RadioMenuItem(group=group, label=get_wrap_mode_label(wrap_mode), use_underline=False)
+		mi.set_active(wrap_mode == wdg.get_wrap_mode())
+		submenu.append(mi)
+		items.append((mi, wrap_mode))
+		group = mi
+	# connect only now: the radio items toggle each other while the active one is set
+	for mi, wrap_mode in items:
+		mi.connect('toggled', lambda mi, wrap_mode: mi.get_active() and wdg.set_wrap_mode(wrap_mode), wrap_mode)
+	wrap_menuitem = StockMenuItem(stock_id=gtk.STOCK_JUSTIFY_LEFT, label=_("Wrap"))
+	wrap_menuitem.set_submenu(submenu)
+	return wrap_menuitem
+
+def populate_textview_wrap_menu(textview, menu):
+	"""Add the Wrap submenu to the end of the context menu of a TextView."""
+	menu.append(gtk.SeparatorMenuItem())
+	menu.append(get_wrap_menuitem(textview))
+	menu.show_all()
 
 def populate_header_menu(label, menu):
 	selected_link = label.get_current_uri()
@@ -3227,6 +3262,7 @@ def populate_header_menu(label, menu):
 		]))
 
 	menu.append(gtk.SeparatorMenuItem())
+	menu.append(get_wrap_menuitem(label))
 	mi = gtk.CheckMenuItem(_("Show All Headers"))
 	mi.set_active(panel_view_header.get_data('all-headers') == True)
 	mi.connect('toggled', act_show_view_headers)
@@ -3413,7 +3449,7 @@ def populate_composer_textview_menu(textview, menu):
 	pos += 1
 	menu.insert(gtk.SeparatorMenuItem(), pos)
 	pos +=1
-	menu.show_all()
+	populate_textview_wrap_menu(textview, menu)
 
 def disable_filters_menu(disable=True):
 	menubutton_filters.children()[0].children()[1].set_sensitive(not disable)
@@ -5418,7 +5454,7 @@ spanel_view_header = gtk.ScrolledWindow()
 panel_view = gtk.VPaned()
 panel_view_upper = gtk.VBox()
 panel_view_headerbox = gtk.HBox()
-panel_view_header = gtk.Label()
+panel_view_header = WrapModeLabel()
 avatar_loading_indicator = gtk.Label(_("Load…"))
 avatar_image = EventImage()
 panel_view_avatar = gtk.VBox()
@@ -5486,7 +5522,13 @@ panel_view.set_position(int(Props['ui/view/headers/height'] or 124))
 panel_view.connect('notify::position', lambda paned, pos: save_prop_later('ui/view/headers/height', paned.get_position))
 spanel_view_header.set_policy(gtk.POLICY_NEVER, gtk.POLICY_AUTOMATIC)
 spanel_view_header.connect('size-allocate', resize_panel_view_header)
-panel_view_header.set_line_wrap(True)
+panel_view_header.set_wrap_mode(gtk.WRAP_WORD)
+panel_view_header.connect('wrap-mode-changed', on_header_wrap_mode_changed)
+panel_view_header_persistor = PropertyPersistor(panel_view_header, 'view.header', [
+	('wrapmode', 'wrap-mode-changed', lambda label, wrap_mode: wrap_mode.value_nick,
+		lambda label, nick: label.set_wrap_mode(get_wrap_mode_by_nick(nick))),
+], appname=PROGNAME)
+panel_view_header_persistor.apply_saved_properties()
 panel_view_header.set_padding(4, 2)
 panel_view_header.set_alignment(0, 0)
 panel_view_header.set_justify(gtk.JUSTIFY_LEFT)
@@ -5529,6 +5571,7 @@ panel_content.set_editable(False)
 panel_content.set_wrap_mode(getattr(gtk, 'WRAP_'+((Props['ui/view/body/wrapmode'] or 'WORD').upper().replace('-', '_'))))
 panel_content.connect('notify::wrap-mode', lambda tv, wrapmode: save_prop_later('ui/view/body/wrapmode', lambda: tv.get_wrap_mode().value_nick))
 setup_wrap_modes_button(panel_content)
+panel_content.connect('populate-popup', populate_textview_wrap_menu)
 panel_content.connect('scroll-event', on_scroll_on_button_font, panel_content, gtk.gdk.CONTROL_MASK)
 panel_content.set_data('font-property-key', 'ui/view/font')
 panel_content.connect('font-changed', on_textview_font_changed)
