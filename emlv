@@ -139,15 +139,15 @@ def safe_filename(s):
 	return s
 
 
-default_filter_prefix = '~/.local/bin/emlv-filter/'
+default_filter_prefixes = ['/etc/emlv/filter/', '~/.local/bin/emlv-filter/']
 
 
 argparser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter)
 argparser.description = """Display RFC-822 email file(s) headers, content, and attachments, list MIME parts, extract attachments from it.
 Without --list or --extract option, i.e. read-mode, display the first text/plain part as content (or text/html if no plain text part found).
 
-It searches executables named <MAIN> and <MAIN>_<SUB> in """+default_filter_prefix+""" to filter content with MIME type <MAIN>/<SUB> through them.
-You can disable this by "--body_filter=-" parameter."""
+It searches executables named <MAIN> and <MAIN>_<SUB> in """+repr(default_filter_prefixes)+""" to filter content with MIME type <MAIN>/<SUB> through them.
+You can disable this by "--body-filter=-" parameter."""
 argp_mxg1 = argparser.add_mutually_exclusive_group()
 argp_mxg1.add_argument('--list', '-l', action='store_true', help="List all MIME parts in email files given in FILE.")
 argp_mxg1.add_argument('--extract', '-x', action='append', metavar='INDEX', help="""
@@ -305,12 +305,13 @@ else:
 				if option.body_filter:
 					output = os.popen(option.body_filter, 'w')
 				elif read_mode and option.body_filter != '':
-					for exename in part.content_type.main, part.content_type.replace('/', '_'):
-						exepath = os.path.expanduser(os.path.join(default_filter_prefix, exename))
-						if os.path.exists(exepath):
-							os.environ['CONTENT_TYPE_CHARSET'] = str(part.header[HDR_CT].param['charset'].decoded)
-							output = os.popen(exepath, 'w')
-							break
+					for filter_prefix in default_filter_prefixes:
+						for exename in part.content_type.main, part.content_type.replace('/', '_'):
+							exepath = os.path.expanduser(os.path.join(filter_prefix, exename))
+							if os.access(exepath, os.X_OK):
+								os.environ['CONTENT_TYPE_CHARSET'] = str(part.header[HDR_CT].param['charset'].decoded)
+								output = os.popen(exepath, 'w')
+								break
 				display(part)
 			
 			if output != sys.stdout:

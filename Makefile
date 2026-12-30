@@ -2,13 +2,15 @@
 INSTALL_WRAPPER =
 LIB_PREFIX = $(shell python2-config --prefix)/lib/python2.7
 
+
 .PHONY: default
 default:
 	@echo "maybe interested in: install, install-libs, locales"
 	@false
 
+
 .PHONY: install
-install: install-libs install-locales install-desktop-files
+install: install-libs install-locales install-desktop-files install-emlv-filters
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership gemlv /usr/bin/
 	$(INSTALL_WRAPPER) ln -snvf gemlv /usr/bin/gemlv-compose
 	$(INSTALL_WRAPPER) ln -snvf gemlv /usr/bin/gemlv-mailto
@@ -25,7 +27,7 @@ install: install-libs install-locales install-desktop-files
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership filters.ini /etc/gemlv/
 	
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership emlv /usr/bin/
-	
+
 	$(INSTALL_WRAPPER) mkdir -p /usr/share/doc/gemlv
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership LICENSE /usr/share/doc/gemlv/
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership README.md /usr/share/doc/gemlv/
@@ -80,9 +82,26 @@ install-locales: $(I18N_TARGETS)
 $(I18N_TARGETS): /%: %
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership $< $@
 
+EMLV_FILTER_SOURCE_PREFIX = emlv-filter
+EMLV_FILTER_TARGET_PREFIX = /etc/emlv/filter
+EMLV_FILTER_SOURCES = $(shell git ls-files $(EMLV_FILTER_SOURCE_PREFIX))
+EMLV_FILTER_TARGETS = $(addprefix $(EMLV_FILTER_TARGET_PREFIX)/,$(EMLV_FILTER_SOURCES:$(EMLV_FILTER_SOURCE_PREFIX)/%=%))
+
+.PHONY: install-emlv-filters
+install-emlv-filters: $(EMLV_FILTER_TARGETS)
+$(EMLV_FILTER_TARGETS): $(EMLV_FILTER_TARGET_PREFIX)/%: $(EMLV_FILTER_SOURCE_PREFIX)/% | $(EMLV_FILTER_TARGET_PREFIX)
+	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership $< $@
+$(EMLV_FILTER_TARGET_PREFIX):
+	$(INSTALL_WRAPPER) mkdir -p $@
+
+.PHONY: uninstall-emlv-filters
+uninstall-emlv-filters:
+	-$(INSTALL_WRAPPER) rm $(EMLV_FILTER_TARGETS)
+	$(INSTALL_WRAPPER) rmdir $(EMLV_FILTER_TARGET_PREFIX)
+
 
 .PHONY: uninstall
-uninstall:
+uninstall: uninstall-emlv-filters
 	[ ! -e /usr/share/applications/gemlv.desktop ] || $(INSTALL_WRAPPER) rm -v /usr/share/applications/gemlv.desktop
 	[ ! -e /usr/share/applications/gemlv-compose.desktop ] || $(INSTALL_WRAPPER) rm -v /usr/share/applications/gemlv-compose.desktop
 	[ ! -e /usr/share/xfce4/helpers/gemlv.desktop ] || $(INSTALL_WRAPPER) rm -v /usr/share/xfce4/helpers/gemlv.desktop
