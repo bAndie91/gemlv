@@ -132,6 +132,14 @@ uninstall-for-user:
 	[ ! -e ~/.config/gemlv/filters.ini ] || rm ~/.config/gemlv/filters.ini
 
 
-.PHONY: install-deps
-install-deps:
-	apt install razor pyzor bogofilter
+
+# TODO extend these:
+
+.PHONY: try-satisfy-dependencies-for-user
+try-satisfy-dependencies-for-user:
+	python2.7 -m pip install --user python-magic
+
+.PHONY: try-satisfy-dependencies
+try-satisfy-dependencies:
+	$(INSTALL_WRAPPER) apt install razor pyzor bogofilter
+	$(INSTALL_WRAPPER) python2.7 -m pip install python-magic
