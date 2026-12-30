@@ -279,8 +279,9 @@ usage: emlv [-h]
 Display RFC-822 email file(s) headers, content, and attachments, list MIME parts, extract attachments from it.
 Without --list or --extract option, i.e. read-mode, display the first text/plain part as content (or text/html if no plain text part found).
 
-It searches executables named <MAIN> and <MAIN>_<SUB> in ~/.local/bin/emlv-filter/ to filter content with MIME type <MAIN>/<SUB> through them.
-You can disable this by "--body_filter=-" parameter.
+In read-mode, the content is filtered by emlv-filter if it has a filter for its MIME type, see "emlv-filter --help".
+The --body-filter parameter overrides that filter, "--body-filter=-" disables filtering.
+Filter commands get the MIME type of their input in the CONTENT_TYPE environment variable.
 
 positional arguments:
   FILE                  Process the given FILEs as raw RFC-822 emails. Read
@@ -326,6 +327,36 @@ optional arguments:
   --attachments-filter COMMAND, -fa COMMAND
                         Filter the table of attachments through this command
                         (in read-mode).
+```
+
+# emlv-filter
+
+Filter content by its MIME type, used by `emlv`
+
+## CLI options (emlv-filter)
+
+```
+usage: emlv-filter [-h] (--list | MIMETYPE)
+
+Filter STDIN to STDOUT through the filter installed for MIMETYPE.
+
+Filters are executables in ~/.local/bin/emlv-filter/ (per-user) and /etc/emlv/filter/ (system-wide).
+The first existing one of these handles the MIME type <MAIN>/<SUB>:
+  1. per-user     <MAIN>_<SUB>
+  2. per-user     <MAIN>_       (overrides all system-wide <MAIN>/* filters)
+  3. system-wide  <MAIN>_<SUB>
+  4. per-user     <MAIN>
+  5. system-wide  <MAIN>
+
+The filter is executed directly, so a script needs a shebang line.
+It gets MIMETYPE in the CONTENT_TYPE environment variable.
+
+positional arguments:
+  MIMETYPE    MIME type of the content on STDIN.
+
+optional arguments:
+  -h, --help  show this help message and exit
+  --list, -l  List the MIME types there is a filter for, one per line.
 ```
 
 # Project issues, bugs, feature requests, ideas

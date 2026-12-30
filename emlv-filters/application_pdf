@@ -1,0 +1,5 @@
+#!/bin/bash
+
+set -eo pipefail
+
+pdftohtml -stdout -i -noframes - - | emlv-filter text/html

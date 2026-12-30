@@ -1,0 +1,93 @@
+#!/usr/bin/env python2
+# -*- coding: utf-8 -*-
+
+import os
+import sys
+import signal
+from gemlv.sysutils import warnx
+from gemlv.sysutils import is_executable
+try:
+	import better_exchook
+except ImportError:
+	pass
+else:
+	better_exchook.install()
+from gemlv.contenttypestring import ContentTypeString
+import argparse
+
+
+user_filter_prefix = '~/.local/bin/emlv-filter/'
+system_filter_prefix = '/etc/emlv/filter/'
+
+
+def mimetype(s):
+	return ContentTypeString(s.lower())
+
+def filter_candidates(content_type):
+	main_sub = content_type.replace('/', '_')
+	# in order of precedence
+	return [
+		(user_filter_prefix, main_sub),
+		(user_filter_prefix, content_type.main+'_'),
+		(system_filter_prefix, main_sub),
+		(user_filter_prefix, content_type.main),
+		(system_filter_prefix, content_type.main),
+	]
+
+def find_filter(content_type):
+	for filter_prefix, exename in filter_candidates(content_type):
+		exepath = os.path.expanduser(os.path.join(filter_prefix, exename))
+		if is_executable(exepath):
+			return exepath
+	return None
+
+def filtered_types():
+	types = set()
+	for filter_prefix in user_filter_prefix, system_filter_prefix:
+		dirpath = os.path.expanduser(filter_prefix)
+		if os.path.isdir(dirpath):
+			for exename in os.listdir(dirpath):
+				if filter_prefix == system_filter_prefix and exename.endswith('_'):
+					continue  # <MAIN>_ is only a per-user filter name
+				if is_executable(os.path.join(dirpath, exename)):
+					main, _, sub = exename.partition('_')
+					types.add(main+'/'+(sub or '*'))
+	return sorted(types)
+
+
+argparser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter)
+argparser.description = """Filter STDIN to STDOUT through the filter installed for MIMETYPE.
+
+Filters are executables in """+user_filter_prefix+""" (per-user) and """+system_filter_prefix+""" (system-wide).
+The first existing one of these handles the MIME type <MAIN>/<SUB>:
+  1. per-user     <MAIN>_<SUB>
+  2. per-user     <MAIN>_       (overrides all system-wide <MAIN>/* filters)
+  3. system-wide  <MAIN>_<SUB>
+  4. per-user     <MAIN>
+  5. system-wide  <MAIN>
+
+The filter is executed directly, so a script needs a shebang line.
+It gets MIMETYPE in the CONTENT_TYPE environment variable."""
+argp_mxg1 = argparser.add_mutually_exclusive_group(required=True)
+argp_mxg1.add_argument('--list', '-l', action='store_true', help="List the MIME types there is a filter for, one per line.")
+argp_mxg1.add_argument('MIMETYPE', nargs='?', type=mimetype, help="MIME type of the content on STDIN.")
+option = argparser.parse_args(args=sys.argv[1:])
+
+
+if option.list:
+	for content_type in filtered_types():
+		print content_type
+
+else:
+	exepath = find_filter(option.MIMETYPE)
+	if exepath is None:
+		warnx("emlv-filter: no filter for " + option.MIMETYPE)
+		sys.exit(1)
+	# python ignores SIGPIPE, but the filter should not inherit that
+	signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+	os.environ['CONTENT_TYPE'] = option.MIMETYPE
+	try:
+		os.execv(exepath, [exepath])
+	except OSError as e:
+		warnx("emlv-filter: %s: %s" % (exepath, e.strerror))
+		sys.exit(126)
