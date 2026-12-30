@@ -21,6 +21,7 @@ from email.mime.message import MIMEMessage
 from gemlv.contenttypestring import ContentTypeString
 import gemlv.email
 import re
+import subprocess
 from tempfile import mkstemp
 from tempfile import mkdtemp
 from mimetypes import guess_extension
@@ -98,6 +99,26 @@ class DecodeIfTTY(object):
 		else:
 			return data
 
+class ProcessInput(object):
+	"""
+	Writable STDIN of a program which is run directly, not through a shell.
+	close() returns the wait status like the one of os.popen() does.
+	"""
+	def __init__(self, argv):
+		self.process = subprocess.Popen(argv, stdin=subprocess.PIPE)
+	def write(self, data):
+		self.process.stdin.write(data)
+	def flush(self):
+		self.process.stdin.flush()
+	def isatty(self):
+		return False
+	def close(self):
+		self.process.stdin.close()
+		returncode = self.process.wait()
+		if returncode < 0:
+			return -returncode  # killed by signal
+		return returncode << 8 or None
+
 def display(eml):
 	if eml.is_multipart():
 		if eml.content_type == MIMETYPE_EMAIL:
@@ -138,16 +159,30 @@ def safe_filename(s):
 	s = s.replace(os.path.sep, u'⁄')
 	return s
 
+Installed_filter_types = None
 
-default_filter_prefixes = ['/etc/emlv/filter/', '~/.local/bin/emlv-filter/']
+def installed_filter_types():
+	"""
+	MIME types, possibly MAIN/* wildcards, emlv-filter has a filter for.
+	It is asked only once per session.
+	"""
+	global Installed_filter_types
+	if Installed_filter_types is None:
+		try:
+			Installed_filter_types = subprocess.check_output(['emlv-filter', '--list']).splitlines()
+		except (OSError, subprocess.CalledProcessError) as e:
+			warnx("emlv: emlv-filter --list: " + str(e))
+			Installed_filter_types = []
+	return Installed_filter_types
 
 
 argparser = argparse.ArgumentParser(formatter_class=argparse.RawDescriptionHelpFormatter)
 argparser.description = """Display RFC-822 email file(s) headers, content, and attachments, list MIME parts, extract attachments from it.
 Without --list or --extract option, i.e. read-mode, display the first text/plain part as content (or text/html if no plain text part found).
 
-It searches executables named <MAIN> and <MAIN>_<SUB> in """+repr(default_filter_prefixes)+""" to filter content with MIME type <MAIN>/<SUB> through them.
-You can disable this by "--body-filter=-" parameter."""
+In read-mode, the content is filtered by emlv-filter if it has a filter for its MIME type, see "emlv-filter --help".
+The --body-filter parameter overrides that filter, "--body-filter=-" disables filtering.
+Filter commands get the MIME type of their input in the CONTENT_TYPE environment variable."""
 argp_mxg1 = argparser.add_mutually_exclusive_group()
 argp_mxg1.add_argument('--list', '-l', action='store_true', help="List all MIME parts in email files given in FILE.")
 argp_mxg1.add_argument('--extract', '-x', action='append', metavar='INDEX', help="""
@@ -259,6 +294,7 @@ else:
 		if read_mode:
 			if option.header_filter:
 				output.flush()
+				os.environ['CONTENT_TYPE'] = MIMETYPE_HEADERS
 				output = os.popen(option.header_filter, 'w')
 			
 			display_headers(eml, extra_headers=option.header)
@@ -302,16 +338,13 @@ else:
 				sys.stderr.write("emlv: saved: "+output_filename+"\n")
 				output = sys.stdout
 			else:
+				os.environ['CONTENT_TYPE'] = part.content_type
 				if option.body_filter:
 					output = os.popen(option.body_filter, 'w')
 				elif read_mode and option.body_filter != '':
-					for filter_prefix in default_filter_prefixes:
-						for exename in part.content_type.main, part.content_type.replace('/', '_'):
-							exepath = os.path.expanduser(os.path.join(filter_prefix, exename))
-							if os.access(exepath, os.X_OK):
-								os.environ['CONTENT_TYPE_CHARSET'] = str(part.header[HDR_CT].param['charset'].decoded)
-								output = os.popen(exepath, 'w')
-								break
+					if any(wildcardmatch(part.content_type, patt) for patt in installed_filter_types()):
+						os.environ['CONTENT_TYPE_CHARSET'] = str(part.header[HDR_CT].param['charset'].decoded)
+						output = ProcessInput(['emlv-filter', part.content_type])
 				display(part)
 			
 			if output != sys.stdout:
@@ -326,6 +359,7 @@ else:
 			
 			if option.attachments_filter:
 				output.flush()
+				os.environ['CONTENT_TYPE'] = 'text/x-tabular'
 				output = os.popen(option.attachments_filter, 'w')
 			
 			print_mime_part_td_header()

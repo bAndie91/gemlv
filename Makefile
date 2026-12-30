@@ -27,6 +27,7 @@ install: install-libs install-locales install-desktop-files install-emlv-filters
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership filters.ini /etc/gemlv/
 	
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership emlv /usr/bin/
+	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership emlv-filter /usr/bin/
 
 	$(INSTALL_WRAPPER) mkdir -p /usr/share/doc/gemlv
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership LICENSE /usr/share/doc/gemlv/
@@ -82,7 +83,7 @@ install-locales: $(I18N_TARGETS)
 $(I18N_TARGETS): /%: %
 	$(INSTALL_WRAPPER) cp -v --no-preserve=ownership $< $@
 
-EMLV_FILTER_SOURCE_PREFIX = emlv-filter
+EMLV_FILTER_SOURCE_PREFIX = emlv-filters
 EMLV_FILTER_TARGET_PREFIX = /etc/emlv/filter
 EMLV_FILTER_SOURCES = $(shell git ls-files $(EMLV_FILTER_SOURCE_PREFIX))
 EMLV_FILTER_TARGETS = $(addprefix $(EMLV_FILTER_TARGET_PREFIX)/,$(EMLV_FILTER_SOURCES:$(EMLV_FILTER_SOURCE_PREFIX)/%=%))
@@ -124,6 +125,7 @@ uninstall: uninstall-emlv-filters
 	[ ! -e /etc/gemlv ] || $(INSTALL_WRAPPER) rmdir -v /etc/gemlv
 	
 	[ ! -e /usr/bin/emlv ] || $(INSTALL_WRAPPER) rm -v /usr/bin/emlv
+	[ ! -e /usr/bin/emlv-filter ] || $(INSTALL_WRAPPER) rm -v /usr/bin/emlv-filter
 	
 	[ ! -e /usr/share/doc/gemlv/LICENSE ] || $(INSTALL_WRAPPER) rm -v /usr/share/doc/gemlv/LICENSE
 	[ ! -e /usr/share/doc/gemlv/README.md ]  || $(INSTALL_WRAPPER) rm -v /usr/share/doc/gemlv/README.md
